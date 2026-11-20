@@ -1,3 +1,4 @@
 .junie/plans
 .vault-keys.json
 *.vault-keys.json
+/.junie/mcp/mcp.json
