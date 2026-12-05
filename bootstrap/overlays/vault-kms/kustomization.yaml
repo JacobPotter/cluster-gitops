@@ -5,4 +5,4 @@ resources:
   - vault.yaml
 
 patches:
-  - path: vault-kms-patch.yaml
+  - path: vault-aws-kms-values-patch.yaml
