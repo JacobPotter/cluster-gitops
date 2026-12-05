@@ -246,51 +246,57 @@ To optimize engineering throughput, eliminate non-value-adding administrative fr
 
 ---
 
-## 7. Timeline, Capacity Budget & Operational Schedule
+## 7. Timeline, Capacity Budget & Operational Schedule (Option C: Staged Hybrid)
 
 ### 7.1 Engineering Capacity Profile
 - **Daily Availability**: 6–8 hours/day (7 days/week).
 - **Weekly Capacity**: 42–56 productive engineering hours/week.
-- **Total Project Effort**: 160–210 engineering hours.
-- **Estimated Duration**: **3.5 to 4.5 weeks**.
+- **Total PokeDB Distributed Systems Effort**: 160–210 engineering hours.
+- **Prerequisite Enabler**: Stage 1 IaC Enablers (Nov 18 – Nov 24, 2026) in [`docs/terraform-iac-roadmap.md`](terraform-iac-roadmap.md) provision declarative Vault and MinIO `poke-assets` storage prior to Phase 1.
+- **Estimated Duration**: **~5.0 weeks** (Nov 25 – Dec 30, 2026) integrated across Stage 2 and Stage 3.
 
 ### 7.2 Project Schedule (Gantt)
 
 ```mermaid
 gantt
-    title PokeDB Distributed Systems Evolution Schedule
+    title PokeDB Distributed Systems Evolution Schedule (Option C Hybrid)
     dateFormat  YYYY-MM-DD
     axisFormat  Week %W
     
+    section Stage 1: Prereq Enabler
+    IaC Vault & MinIO Provisioning (cluster-gitops) :iac_enabler, 2026-11-18, 7d
+    
     section Phase 1: Storage & Caching
-    MinIO Static Assets & Redis Cache-Aside :p1, 2026-11-16, 4d
-    Stampede Protection & Invalidation      :p1b, after p1, 2d
+    MinIO Static Assets & Redis Cache-Aside        :p1, after iac_enabler, 4d
+    Stampede Protection & Invalidation             :p1b, after p1, 2d
     
     section Phase 2: Async Ingestion
-    Message Broker & Task Dispatcher       :p2, after p1b, 3d
-    Decoupled Worker Pool & Idempotency    :p2b, after p2, 4d
+    Message Broker & Task Dispatcher              :p2, after p1b, 3d
+    Decoupled Worker Pool & Idempotency           :p2b, after p2, 4d
     
     section Phase 3: GPU & AI Search
-    pgvector & Ollama Embeddings           :p3, after p2b, 3d
-    Semantic Search & AI Battle Advisor    :p3b, after p3, 4d
+    pgvector & Ollama Embeddings                  :p3, after p2b, 3d
+    Semantic Search & AI Battle Advisor           :p3b, after p3, 4d
     
     section Phase 4: gRPC Microservices
-    Protobuf Contracts & Catalog Service   :p4, after p3b, 4d
-    AI & Ingest Microservices + BFF Gateway:p4b, after p4, 4d
+    Protobuf Contracts & Catalog Service          :p4, after p3b, 4d
+    AI & Ingest Microservices + BFF Gateway       :p4b, after p4, 4d
     
     section Phase 5: Telemetry & Resiliency
-    OpenTelemetry & Jaeger Tracing         :p5, after p4b, 3d
-    Prometheus Metrics & Fallback Circuits :p5b, after p5, 3d
+    OpenTelemetry & Jaeger Tracing                :p5, after p4b, 4d
+    Prometheus Metrics & Fallback Circuits        :p5b, after p5, 4d
 ```
 
 ### 7.3 Week-by-Week Milestone Breakdown
 
 | Period | Phase & Focus | Target Hours | Primary Delivered Outcomes |
 | :--- | :--- | :--- | :--- |
-| **Week 1** | **Phase 1 + Phase 2 Start**<br>- MinIO bucket `poke-assets` & asset downloader<br>- Redis cache-aside (species, types, evolutions)<br>- Redis Streams / NATS broker deployment | 45–50 hrs | Eliminates external PokeAPI runtime read latency; reduces PostgreSQL query load by ~80%; provisions message backbone. |
-| **Week 2** | **Phase 2 Finish + Phase 3**<br>- Decoupled `cmd/worker` pool (retries, DLQ, idempotency)<br>- `pgvector` & `nomic-embed-text` embeddings<br>- `/api/v1/search/semantic` cosine query<br>- `/api/v1/ai/advisor` (llama3.1 SSE streaming) | 45–50 hrs | Ingestion operates asynchronously without timeouts; GPU is actively leveraged for natural language search and AI strategy generation. |
-| **Week 3** | **Phase 4**<br>- Protobuf contracts (`catalog`, `ai`, `ingest`)<br>- Microservices (`catalog-service`, `ai-service`, `ingest-service`)<br>- Envoy / BFF composition layer | 45–50 hrs | Decouples monolithic codebase into isolated services with strongly typed binary RPC communication. |
-| **Week 4** | **Phase 5 + Hardening**<br>- OpenTelemetry distributed tracing & Jaeger<br>- Prometheus metrics & GPU monitoring<br>- Circuit breakers & fallback mechanisms | 35–45 hrs | Provides end-to-end distributed observability, performance analytics, and graceful degradation under load. |
+| **Week 1**<br>*(Nov 18 – Nov 24)* | **Stage 1 IaC Prerequisites (`cluster-gitops`)**<br>- Vault declarative engine & KMS auto-unseal<br>- MinIO `poke-assets` bucket & IAM credentials in Vault | 20–30 hrs | Establishes zero-touch secret reconciliation and object storage prerequisites for PokeDB. |
+| **Week 2**<br>*(Nov 25 – Dec 01)* | **Phase 1 + Phase 2 Start**<br>- MinIO client integration & sprite/artwork offloading<br>- Redis cache-aside (species, types, evolutions)<br>- Redis Streams message broker deployment | 45–50 hrs | Eliminates external PokeAPI runtime read latency; reduces PostgreSQL query load by ~80%; provisions async message backbone. |
+| **Week 3**<br>*(Dec 02 – Dec 08)* | **Phase 2 Finish + Phase 3 Start**<br>- Decoupled `cmd/worker` pool (retries, DLQ, idempotency)<br>- `pgvector` & `nomic-embed-text` embeddings<br>- `/api/v1/search/semantic` cosine query | 45–50 hrs | Ingestion operates asynchronously without timeouts; GPU is actively leveraged for natural language search. |
+| **Week 4**<br>*(Dec 09 – Dec 15)* | **Phase 3 Finish + Phase 4 Start**<br>- `/api/v1/ai/advisor` (llama3.1 SSE streaming)<br>- Protobuf contracts (`catalog`, `ai`, `ingest`)<br>- Catalog microservice implementation | 45–50 hrs | LLM battle strategy generation streaming live; microservice contracts defined with binary gRPC interfaces. |
+| **Week 5**<br>*(Dec 16 – Dec 22)* | **Phase 4 Finish**<br>- AI & Ingest microservices<br>- Envoy / BFF composition layer | 45–50 hrs | Decouples monolithic codebase into isolated services with strongly typed RPC communication. |
+| **Week 6**<br>*(Dec 23 – Dec 30)* | **Phase 5 + Hardening**<br>- OpenTelemetry distributed tracing & Jaeger<br>- Prometheus metrics & GPU monitoring<br>- Circuit breakers & fallback mechanisms | 35–45 hrs | Provides end-to-end distributed observability, performance analytics, and graceful degradation under load. |
 
 ### 7.4 Daily Operational Rhythm
 
