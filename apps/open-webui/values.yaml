@@ -1,0 +1,24 @@
+image:
+  repository: ghcr.io/open-webui/open-webui
+  tag: main
+  pullPolicy: IfNotPresent
+
+# Ollama runs on the node; reached through the host IP.
+ollamaPort: 11434
+
+storageSize: 10Gi
+
+routes:
+  backend:
+    name: open-webui
+    port: 8080
+  public:
+    hosts:
+      - open-webui.pttr-dev-lab
+      - chat.pttr-dev-lab
+      - ai.pttr-dev-lab
+  lan:
+    hosts:
+      - open-webui.pttr-dev-lab
+      - chat.pttr-dev-lab
+      - ai.pttr-dev-lab

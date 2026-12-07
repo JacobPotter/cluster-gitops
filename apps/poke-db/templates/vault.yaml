@@ -1,0 +1,1 @@
+{{ include "common.vault" (dict "root" $ "name" "poke-db" "vault" .Values.vault) }}

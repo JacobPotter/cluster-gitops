@@ -1,0 +1,12 @@
+apiVersion: v2
+name: platform-vault
+description: HashiCorp Vault (standalone, AWS KMS auto-unseal) plus its LAN HTTPRoute.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vault
+    version: 0.28.1
+    repository: https://helm.releases.hashicorp.com
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

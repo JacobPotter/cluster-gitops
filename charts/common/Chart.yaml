@@ -1,0 +1,5 @@
+apiVersion: v2
+name: common
+description: Shared named templates (workloads, HTTPRoutes, Vault Secrets Operator resources) for cluster-gitops charts.
+type: library
+version: 0.1.0

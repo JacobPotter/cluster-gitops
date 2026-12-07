@@ -1,0 +1,9 @@
+apiVersion: v2
+name: platform-vault-secrets-operator
+description: HashiCorp Vault Secrets Operator with a default VaultConnection to the in-cluster Vault.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vault-secrets-operator
+    version: 0.8.0
+    repository: https://helm.releases.hashicorp.com

@@ -1,0 +1,8 @@
+# Production overrides. Image tags are managed by .github/workflows/promote.yml;
+# do not edit them by hand.
+api:
+  image:
+    tag: sha-8c0036f
+frontend:
+  image:
+    tag: sha-8c0036f

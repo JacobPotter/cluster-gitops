@@ -1,0 +1,8 @@
+# Notification services, triggers, and templates live in files/notifications.yaml
+# because the notification templates use Go-template syntax that Helm must not render.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+data:
+  {{- .Files.Get "files/notifications.yaml" | trimSuffix "\n" | nindent 2 }}

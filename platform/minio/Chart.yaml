@@ -1,0 +1,9 @@
+apiVersion: v2
+name: minio
+description: Standalone MinIO S3 object storage with Vault-synced root credentials.
+type: application
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

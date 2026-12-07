@@ -1,0 +1,2 @@
+{{- /* The root Application manages itself; root-app.yaml is also applied by hand once on a fresh cluster. */ -}}
+{{ .Files.Get "root-app.yaml" }}

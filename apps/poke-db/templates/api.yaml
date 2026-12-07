@@ -1,0 +1,46 @@
+{{- define "poke-db.api" -}}
+image:
+  {{- toYaml .Values.api.image | nindent 2 }}
+serviceAccountName: {{ .Values.serviceAccountName }}
+initContainers:
+  - name: wait-for-postgres
+    image: {{ include "common.image" .Values.postgres.image }}
+    command: ["sh", "-c", "until pg_isready -h \"$DB_HOST\" -U \"$DB_USER\"; do sleep 2; done"]
+    envFrom:
+      - configMapRef:
+          name: api-config
+ports:
+  - containerPort: 8080
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+  initialDelaySeconds: 5
+  periodSeconds: 5
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+  initialDelaySeconds: 15
+  periodSeconds: 10
+env:
+  {{- range $key := list "DB_HOST" "DB_NAME" "DB_USER" }}
+  - name: {{ $key }}
+    valueFrom:
+      configMapKeyRef:
+        name: api-config
+        key: {{ $key }}
+  {{- end }}
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: api-secret
+        key: DB_PASSWORD
+service:
+  ports:
+    - port: 8080
+      targetPort: 8080
+{{- end -}}
+{{ include "common.configmap" (dict "root" $ "name" "api-config" "data" .Values.api.config) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "api" "spec" (include "poke-db.api" . | fromYaml)) }}

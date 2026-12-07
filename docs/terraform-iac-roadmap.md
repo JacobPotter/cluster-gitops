@@ -48,7 +48,7 @@ graph TD
 
   subgraph Layer2 ["Layer 2: Argo CD Root App-of-Apps & GitOps Delivery"]
     RootApp["Root Application<br/>(bootstrap/root-app.yaml)"]
-    PlatformApp["platform Application<br/>(platform/kustomization.yaml)"]
+    PlatformApp["platform Applications<br/>(bootstrap/values.yaml)"]
     VaultApp["vault & vault-secrets-operator<br/>(Official HashiCorp Charts)"]
     MinioApp["minio Application<br/>(platform/minio/)"]
     WorkloadApps["Workload Applications<br/>(poke-db-prod, poke-db-previews, open-webui)"]
@@ -195,7 +195,7 @@ graph TD
 - **Milestone 4.3: Base Argo CD Helm Release & Deterministic Root App Application**
   - Deploy the base `argo-cd` Helm release into the `argocd` namespace.
   - Apply `bootstrap/root-app.yaml` upon Argo CD CRD readiness.
-  - Verify deterministic handoff: Argo CD immediately reconciles `bootstrap/kustomization.yaml`, launching `platform/`, `vault`, `minio`, and application workloads.
+  - Verify deterministic handoff: Argo CD immediately reconciles the `bootstrap/` Helm chart, launching the `platform/` charts, `vault`, `minio`, and application workloads.
 
 ---
 
@@ -382,7 +382,7 @@ gantt
 
 ### 8.3 Work Breakdown & References
 
-- **GitOps Delivery Specifications**: [`bootstrap/root-app.yaml`](../bootstrap/root-app.yaml) & [`bootstrap/kustomization.yaml`](../bootstrap/kustomization.yaml)
+- **GitOps Delivery Specifications**: [`bootstrap/root-app.yaml`](../bootstrap/root-app.yaml) & [`bootstrap/values.yaml`](../bootstrap/values.yaml)
 - **Platform Ingress & Gateway**: [`platform/gateway/gateway.yaml`](../platform/gateway/gateway.yaml)
 - **Vault In-Cluster Deployment**: [`bootstrap/vault.yaml`](../bootstrap/vault.yaml) & [`bootstrap/vault-secrets-operator.yaml`](../bootstrap/vault-secrets-operator.yaml)
 - **Distributed Systems Architecture**: [`docs/distributed-systems-roadmap.md`](distributed-systems-roadmap.md)

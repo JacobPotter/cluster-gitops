@@ -1,0 +1,64 @@
+# Shared defaults for every poke-db environment.
+# Environment files: values-prod.yaml (CI-managed image tags), values-preview.yaml.
+
+serviceAccountName: poke-db-sa
+
+api:
+  image:
+    repository: ghcr.io/jacobpotter/poke-db-api
+    tag: latest
+    pullPolicy: Always
+  config:
+    DB_HOST: postgres
+    DB_NAME: postgres
+    DB_USER: postgres
+
+frontend:
+  image:
+    repository: ghcr.io/jacobpotter/poke-db-frontend
+    tag: latest
+    pullPolicy: Always
+
+postgres:
+  image:
+    repository: postgres
+    tag: "16"
+  config:
+    POSTGRES_DB: postgres
+    POSTGRES_USER: postgres
+  storageSize: 1Gi
+
+refreshDb:
+  schedule: "0 0 * * *"
+  timeZone: Etc/UTC
+
+routes:
+  hostPrefix: ""
+  backend:
+    name: frontend
+    port: 80
+  public:
+    hosts:
+      - poke-db.pttr-dev-lab
+      - poke-db.webwizardssoftware.com
+  lan:
+    hosts:
+      - poke-db.pttr-dev-lab
+
+vault:
+  authName: poke-db-auth
+  role: poke-db
+  serviceAccount: poke-db-sa
+  secrets:
+    - name: poke-db-api-secret
+      path: poke-db/api
+      destination: api-secret
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: api
+    - name: poke-db-postgres-secret
+      path: poke-db/postgres
+      destination: postgres-secret
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: postgres

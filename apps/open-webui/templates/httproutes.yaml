@@ -1,0 +1,1 @@
+{{ include "common.httproutes" (dict "root" $ "name" "open-webui" "routes" .Values.routes) }}

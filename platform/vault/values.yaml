@@ -1,0 +1,50 @@
+# Values for the upstream hashicorp/vault chart (nested under `vault:`).
+# Auto-unseal uses AWS KMS (terraform/vault-kms); credentials come from the
+# manually created `vault-kms-credentials` Secret. See docs/vault-kms-migration.md.
+vault:
+  server:
+    dataStorage:
+      enabled: true
+      size: 10Gi
+    standalone:
+      enabled: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          tls_disable = 1
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+        }
+
+        storage "file" {
+          path = "/vault/data"
+        }
+
+        seal "awskms" {
+          region = "us-east-2"
+          kms_key_id = "alias/vault-auto-unseal"
+        }
+    service:
+      enabled: true
+    extraSecretEnvironmentVars:
+      - envName: AWS_ACCESS_KEY_ID
+        secretName: vault-kms-credentials
+        secretKey: AWS_ACCESS_KEY_ID
+      - envName: AWS_SECRET_ACCESS_KEY
+        secretName: vault-kms-credentials
+        secretKey: AWS_SECRET_ACCESS_KEY
+  ui:
+    enabled: true
+    serviceType: ClusterIP
+  injector:
+    enabled: false
+
+# LAN-only UI route (no public route by design).
+routes:
+  backend:
+    name: vault
+    port: 8200
+  lan:
+    hosts:
+      - vault.pttr-dev-lab

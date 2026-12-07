@@ -1,0 +1,1 @@
+{{ include "common.httproutes" (dict "root" $ "name" "argocd" "routes" .Values.routes) }}

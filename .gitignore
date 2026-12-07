@@ -7,3 +7,6 @@
 .terraform
 
 *.tfstate
+
+# Helm dependency archives (Argo CD runs `helm dependency build`)
+**/charts/*.tgz

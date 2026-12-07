@@ -1,0 +1,26 @@
+name: Validate Helm Charts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4   # Match the Helm major version bundled with Argo CD.
+
+      - name: Lint and render every chart
+        run: scripts/validate-charts.sh rendered
+
+      - name: Upload rendered manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manifests
+          path: rendered/

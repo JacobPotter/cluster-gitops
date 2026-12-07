@@ -1,0 +1,54 @@
+{{- define "minio.spec" -}}
+image:
+  {{- toYaml .Values.image | nindent 2 }}
+strategy:
+  type: Recreate
+args:
+  - server
+  - /data
+  - --console-address
+  - :9001
+ports:
+  - name: s3-api
+    containerPort: 9000
+  - name: console
+    containerPort: 9001
+env:
+  {{- range $key := list "MINIO_ROOT_USER" "MINIO_ROOT_PASSWORD" }}
+  - name: {{ $key }}
+    valueFrom:
+      secretKeyRef:
+        name: minio-secret
+        key: {{ $key }}
+  {{- end }}
+persistence:
+  claimName: minio-pvc
+  volumeName: minio-data
+  mountPath: /data
+  size: {{ .Values.storageSize }}
+livenessProbe:
+  httpGet:
+    path: /minio/health/live
+    port: 9000
+  initialDelaySeconds: 15
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /minio/health/ready
+    port: 9000
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+service:
+  ports:
+    - name: s3-api
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "minio" "spec" (include "minio.spec" . | fromYaml)) }}
