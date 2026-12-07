@@ -6,7 +6,7 @@ storageSize: 10Gi
 
 vault:
   role: minio
-  serviceAccount: default
+  serviceAccount: minio-sa   # created by templates/serviceaccount.yaml; bound by the Vault `minio` role
   secrets:
     - name: minio-secret
       path: minio

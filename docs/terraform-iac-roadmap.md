@@ -98,10 +98,10 @@ graph LR
 - **Milestone 1.1: Terraform Vault Provider & KMS Auto-Unseal**
   - Configure the `hashicorp/vault` provider to authenticate against in-cluster Vault (`https://vault.vault.svc.cluster.local:8200` or port-forwarded gateway).
   - Configure Cloud KMS (or Transit Auto-Unseal) in `platform/vault/values.yaml` to eliminate manual unseal interventions upon pod restarts.
-- **Milestone 1.2: HCL Access Policies & Kubernetes Auth Engine**
+- **Milestone 1.2: HCL Access Policies & Kubernetes Auth Engine** ✅ (`terraform/modules/vault`, applied by `terraform/vault-config`)
   - Declaratively create HCL policies via `vault_policy` resources matching production security boundaries:
     - `poke-db-policy`: Read access on `secret/data/poke-db/*` (Postgres passwords, MinIO access keys, API secrets).
-    - `minio-policy`: Read access on `secret/data/minio/*` (`MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`).
+    - `minio-policy`: Read access on `secret/data/minio` (`MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`).
     - `argocd-policy`: Read access on `secret/data/argocd/*` (notifications GitHub App credentials, webhook tokens).
   - Configure `vault_auth_backend` for Kubernetes authentication (`auth/kubernetes`) and bind ServiceAccounts via `vault_kubernetes_auth_backend_role`:
     - `poke-db-sa` in `poke-db` and `poke-db-pr-*` namespaces.

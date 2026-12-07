@@ -1,0 +1,46 @@
+# Kubernetes ServiceAccount authentication. Vault runs in-cluster, so it
+# reviews tokens with its own pod ServiceAccount and the in-cluster CA.
+resource "vault_auth_backend" "kubernetes" {
+  type = "kubernetes"
+  path = var.kubernetes_auth_path
+}
+
+resource "vault_kubernetes_auth_backend_config" "this" {
+  backend         = vault_auth_backend.kubernetes.path
+  kubernetes_host = var.kubernetes_host
+}
+
+# Each role binds exactly one ServiceAccount (least privilege). Role names
+# match the `vault.role` values used by the VaultAuth resources in the charts.
+locals {
+  roles = {
+    "poke-db" = {
+      service_accounts = ["poke-db-sa"]
+      namespaces       = ["poke-db", "poke-db-pr-*"]
+      policy           = "poke-db-policy"
+    }
+    "minio" = {
+      service_accounts = ["minio-sa"]
+      namespaces       = ["minio"]
+      policy           = "minio-policy"
+    }
+    "argocd" = {
+      service_accounts = ["argocd-notifications-controller"]
+      namespaces       = ["argocd"]
+      policy           = "argocd-policy"
+    }
+  }
+}
+
+resource "vault_kubernetes_auth_backend_role" "this" {
+  for_each = local.roles
+
+  backend                          = vault_auth_backend.kubernetes.path
+  role_name                        = each.key
+  bound_service_account_names      = each.value.service_accounts
+  bound_service_account_namespaces = each.value.namespaces
+  token_policies                   = [vault_policy.this[each.value.policy].name]
+  token_ttl                        = 3600
+
+  depends_on = [vault_kubernetes_auth_backend_config.this]
+}

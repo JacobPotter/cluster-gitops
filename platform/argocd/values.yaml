@@ -17,7 +17,7 @@ routes:
 
 vault:
   role: argocd
-  serviceAccount: default
+  serviceAccount: argocd-notifications-controller   # created by the upstream Argo CD install; bound by the Vault `argocd` role
   secrets:
     - name: argocd-notifications-secret
       path: argocd/notifications
