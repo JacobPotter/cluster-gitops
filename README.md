@@ -336,7 +336,9 @@ Open WebUI provides a ChatGPT-compatible web interface connected to the host Oll
      `preview`.
    - For each matching PR, an ephemeral environment `poke-db-pr-<N>` is created from the `apps/poke-db` chart with
      `values-preview.yaml`, passing `pr-<N>` image tags and a `pr-<N>.` host prefix as values, and exposing
-     traffic under `pr-<N>.poke-db.pttr-dev-lab` and `pr-<N>.poke-db.webwizardssoftware.com`.
+     traffic under `http://pr-<N>.poke-db.pttr-dev-lab` and `http://pr-<N>.poke-db.webwizardssoftware.com`.
+   - Previews are served over plain HTTP. The gateway certificate covers only `*.webwizardssoftware.com` (one label),
+     so `pr-<N>.poke-db.webwizardssoftware.com` has no valid certificate; HTTPS loads only after a certificate warning.
    - Removing the `preview` label or closing the PR automatically destroys the preview environment.
 
 ---

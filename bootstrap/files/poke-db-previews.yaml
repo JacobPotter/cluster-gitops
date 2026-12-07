@@ -1,7 +1,9 @@
 # One preview environment per open PR labelled "preview" in JacobPotter/poke-db.
 # Each gets namespace poke-db-pr-<N>, its own Postgres, and PR-specific
 # images (pr-<N>) published by CI, and assets under previews/pr-<N>/ in the
-# shared poke-assets MinIO bucket. Routes are exposed at pr-<N>.poke-db.pttr-dev-lab and pr-<N>.poke-db.webwizardssoftware.com.
+# shared poke-assets MinIO bucket. Routes are exposed at http://pr-<N>.poke-db.pttr-dev-lab and
+# http://pr-<N>.poke-db.webwizardssoftware.com (HTTP only: the certificate does
+# not cover *.poke-db; see apps/poke-db/values-preview.yaml).
 # The refresh-db-seed PostSync hook seeds it on first sync.
 # Removing the label or closing the PR deletes the Application; delete the
 # leftover namespace with: kubectl delete ns poke-db-pr-<N>
