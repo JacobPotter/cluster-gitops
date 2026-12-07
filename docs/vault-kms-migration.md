@@ -1,10 +1,17 @@
 # Vault AWS KMS Auto-Unseal: Staged Migration Runbook
 
 This runbook describes the migration of the existing single-node Vault 1.17.2
-from Shamir sealing to AWS KMS in `us-east-2`. The KMS Terraform root and
-Kustomize overlay are staged only; this document does not authorize applying
-Terraform, activating the overlay, or restarting Vault. Keep Vault on Shamir
-until every prerequisite below is verified and an outage window is approved.
+from Shamir sealing to AWS KMS in `us-east-2`. This document does not authorize
+applying Terraform or restarting Vault.
+
+> **Fresh rebuild:** the Vault chart (`platform/vault`) now ships with the
+> `awskms` seal enabled by default. On a freshly rebuilt cluster there is no
+> Shamir data to migrate: provision the KMS key, create the
+> `vault-kms-credentials` Secret, sync the `vault` Application, and run
+> `scripts/init-vault.sh` (which initializes with recovery keys). `ansible/rebuild.yml`
+> performs all of these steps. The seal
+> migration sections below apply only to an existing Shamir-sealed Vault
+> whose data must be preserved.
 
 ## Staged configuration
 
@@ -13,13 +20,10 @@ until every prerequisite below is verified and an outage window is approved.
   `vault-kms-access` inline policy before restricting it to that key. Terraform
   credentials are supplied by the operator's AWS CLI environment/profile, not
   by Terraform variables or files in the repository.
-- `bootstrap/overlays/vault-kms/` is an opt-in overlay for the existing Argo CD
-  Vault Application. It retains the chart's listener and `/vault/data` file
-  storage settings and adds the `awskms` seal block. The base bootstrap target
-  does not include this overlay. The overlay contains a local copy of the base
-  Application because Kustomize forbids loading a resource from above its root;
-  keep its chart version and Application metadata aligned with
-  `bootstrap/vault.yaml`.
+- `platform/vault/` is an umbrella Helm chart over `hashicorp/vault` 0.28.1.
+  Its `values.yaml` retains the chart's listener and `/vault/data` file
+  storage settings and adds the `awskms` seal block. The `vault` Application
+  in `bootstrap/values.yaml` is not auto-synced.
 - The Vault pod expects a pre-created Kubernetes Secret named
   `vault-kms-credentials` in namespace `vault`, containing keys
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The Secret is not created or
@@ -82,25 +86,26 @@ manifest, shell command arguments, Terraform state, Git, or chat. Restrict
 Secret read access to cluster administrators and ensure Kubernetes Secret data
 is protected at rest according to the cluster's security configuration.
 
-The expected Secret name, namespace, and key names are referenced by the opt-in
-overlay. Updating environment-backed credentials does not necessarily change an
+The expected Secret name, namespace, and key names are referenced by
+`platform/vault/values.yaml`. Updating environment-backed credentials does not necessarily change an
 already running container's environment; rotate keys using a planned pod
 rollout, and verify the replacement key before retiring an old key.
 
-## Review and activate the overlay
+## Review the KMS configuration
 
-Before activation, render `bootstrap/overlays/vault-kms/` and inspect the
-resulting Argo CD Application, embedded Helm values, Secret references, region,
-and KMS alias. Confirm the alias exists in `us-east-2` and resolves to the
-Terraform-managed key. Do not edit the active `bootstrap/kustomization.yaml`
-until the prerequisites and outage window are approved.
+Before syncing, render the chart and inspect the Vault ConfigMap, Secret
+references, region, and KMS alias:
 
-During the window, make the explicit GitOps switch by replacing the base Vault
-resource with `overlays/vault-kms` in the active bootstrap Kustomize target; do
-not include both the base Application and overlay, which would define the same
-Argo CD Application twice. Review the rendered result again before allowing
-Argo CD to sync. The overlay's configuration replaces the chart's standalone
-HCL, so preserve the listener and file-storage stanzas shown in the overlay.
+```shell
+helm dependency build platform/vault
+helm template vault platform/vault -n vault
+```
+
+Confirm the alias exists in `us-east-2` and resolves to the Terraform-managed
+key. The `vault` Application is synced by hand, so nothing changes in the
+cluster until an operator syncs it during the approved window. The values'
+`standalone.config` replaces the chart's default HCL, so preserve the listener
+and file-storage stanzas.
 
 ## Shamir-to-KMS migration
 

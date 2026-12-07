@@ -1,3 +1,6 @@
+# Root App-of-Apps. Apply once on a fresh cluster:
+#   kubectl apply -f bootstrap/root-app.yaml
+# After that it manages itself (rendered by bootstrap/templates/root-app.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

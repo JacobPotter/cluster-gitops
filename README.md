@@ -11,65 +11,55 @@ operations and multi-application workloads including [PokeDB](https://github.com
 cluster-gitops/
 ├── .github/
 │   └── workflows/
-│       └── promote.yml                      # Production image promotion workflow (apps/poke-db/overlays/prod)
-├── apps/                                    # Application workloads
-│   ├── open-webui/                          # Open WebUI (Local AI chat interface)
-│   │   ├── base/                            # Deployment, Service, PVC, HTTPRoute
-│   │   └── overlays/
-│   │       └── prod/                        # Production namespace and overlay
+│       ├── promote.yml                      # Production image promotion (apps/poke-db/values-prod.yaml)
+│       └── validate.yml                     # Lint and render every Helm chart on PRs
+├── charts/
+│   └── common/                              # Helm library chart shared by every chart below
+│       └── templates/
+│           ├── _helpers.tpl                 # Labels, image reference, ConfigMap
+│           ├── _workload.tpl                # Deployment + Service + PVC (common.workload)
+│           ├── _httproutes.tpl              # Public (HTTPS) + LAN (HTTP) HTTPRoute pair
+│           └── _vault.tpl                   # VaultAuth + VaultStaticSecrets
+├── apps/                                    # Application workloads (one Helm chart each)
+│   ├── open-webui/                          # Open WebUI (local AI chat interface)
+│   │   ├── values.yaml
+│   │   └── templates/                       # Deployment/Service/PVC, HTTPRoutes
 │   └── poke-db/                             # PokeDB application
-│       ├── base/                            # Base Deployment, Service, ConfigMap, HTTPRoute, Postgres
-│       │   ├── api.yaml                     # API Deployment and Service
-│       │   ├── frontend.yaml                # Frontend Deployment and Service (nginx)
-│       │   ├── httproute.yaml               # Envoy Gateway HTTPRoute
-│       │   ├── postgres.yaml                # Postgres PVC, ConfigMap, Deployment, Service
-│       │   ├── refresh-db-cronjob.yaml      # Nightly PokeAPI refresh (CronJob)
-│       │   ├── refresh-db-seed-hook.yaml    # ArgoCD PostSync hook: seeds empty databases
-│       │   ├── serviceaccount.yaml          # ServiceAccount (poke-db-sa)
-│       │   ├── vault-auth.yaml              # VaultAuth referencing VaultConnection
-│       │   ├── vault-secrets.yaml           # VaultStaticSecret CRDs for API and Postgres secrets
-│       │   └── kustomization.yaml
-│       └── overlays/
-│           ├── prod/                        # Production pinned image tags (managed by CI)
-│           └── preview/                     # Ephemeral PR preview base overlay
-├── platform/                                # Cluster-wide platform infrastructure & routing
-│   ├── argocd/                              # Declarative Argo CD configurations
-│   │   ├── argocd-cm.yaml                   # Core Argo CD settings with external URL
-│   │   ├── argocd-cmd-params-cm.yaml        # Server runtime parameters (insecure mode behind Gateway)
-│   │   ├── argocd-rbac-cm.yaml              # RBAC policies
-│   │   ├── argocd-notifications-cm.yaml     # Notification service, templates, triggers
-│   │   ├── vault-auth.yaml                  # VaultAuth for Argo CD notifications
-│   │   ├── vault-secrets.yaml               # VaultStaticSecret for GitHub App notifications credentials
-│   │   ├── httproute.yaml                   # Argo CD HTTPS & LAN HTTPRoutes
-│   │   └── kustomization.yaml
-│   ├── gateway/                             # Envoy Gateway & HTTP Redirects
-│   │   ├── gateway.yaml                     # Gateway definition (HTTP :80, HTTPS :443 + TLS cert)
-│   │   ├── http-redirects.yaml              # Public HTTP-to-HTTPS 301 redirection route
-│   │   └── kustomization.yaml
+│       ├── values.yaml                      # Shared defaults (images, hosts, Vault secrets)
+│       ├── values-prod.yaml                 # Production image tags (managed by CI)
+│       ├── values-preview.yaml              # PR preview overrides (tag/host prefix set by ApplicationSet)
+│       └── templates/
+│           ├── api.yaml                     # API ConfigMap, Deployment, Service
+│           ├── frontend.yaml                # Frontend Deployment and Service (nginx)
+│           ├── postgres.yaml                # Postgres ConfigMap, PVC, Deployment, Service
+│           ├── httproutes.yaml              # Envoy Gateway HTTPRoutes
+│           ├── refresh-db-cronjob.yaml      # Nightly PokeAPI refresh (CronJob)
+│           ├── refresh-db-seed-hook.yaml    # Argo CD PostSync hook: seeds empty databases
+│           ├── serviceaccount.yaml          # ServiceAccount (poke-db-sa)
+│           └── vault.yaml                   # VaultAuth + VaultStaticSecrets for API and Postgres
+├── platform/                                # Cluster-wide platform infrastructure (Helm charts)
+│   ├── argocd/                              # Argo CD configuration (Application: argocd-config)
+│   │   ├── files/health/*.lua               # Custom health checks, one per <group>_<Kind>
+│   │   ├── files/notifications.yaml         # Notification services, triggers, templates
+│   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
+│   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
+│   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
+│   ├── metallb/                             # Umbrella: MetalLB + L2 pool for the Gateway's LAN IP
 │   ├── minio/                               # MinIO S3 object storage
-│   │   ├── deployment.yaml                  # Standalone MinIO deployment (Recreate)
-│   │   ├── service.yaml                     # ClusterIP service (S3 API :9000, Console :9001)
-│   │   ├── pvc.yaml                         # Persistent storage claim (10Gi RWO)
-│   │   ├── vault-auth.yaml                  # VaultAuth for MinIO credentials
-│   │   ├── vault-secrets.yaml               # VaultStaticSecret synchronizing minio-secret
-│   │   └── kustomization.yaml
-│   ├── vault/                               # HashiCorp Vault CE UI Gateway Routes
-│   │   ├── httproute.yaml                   # Vault UI Gateway HTTPRoutes (HTTP & HTTPS)
-│   │   └── kustomization.yaml
-│   └── kustomization.yaml                   # Platform root kustomization
-├── bootstrap/                               # Argo CD Root Applications
-│   ├── kustomization.yaml                   # Aggregator Kustomization tracking all root applications
-│   ├── root-app.yaml                        # Root App-of-Apps Application
-│   ├── vault.yaml                           # Official HashiCorp Vault Helm chart Application
-│   ├── vault-secrets-operator.yaml          # Official HashiCorp VSO Helm chart Application
-│   ├── open-webui.yaml                      # Application managing Open WebUI (apps/open-webui/overlays/prod)
-│   ├── poke-db-prod.yaml                    # Production PokeDB Application
-│   ├── poke-db-previews.yaml                # ApplicationSet for PR previews
-│   ├── platform.yaml                        # Application managing platform/
-│   └── minio.yaml                           # Application managing platform/minio/
+│   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
+│   └── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
+├── bootstrap/                               # App-of-Apps Helm chart
+│   ├── root-app.yaml                        # Root Application (apply once on a fresh cluster)
+│   ├── values.yaml                          # The list of Applications (path, namespace, sync wave, ...)
+│   ├── files/poke-db-previews.yaml          # ApplicationSet for PR previews
+│   └── templates/                           # Renders Applications, root app, ApplicationSet
+├── ansible/                                 # Day-0 cluster rebuild (k3s, Argo CD, bootstrap Secrets, Vault init)
+│   ├── rebuild.yml
+│   └── inventory/                           # Node, versions, k3s flags; secrets.yml (git-ignored, ansible-vault)
+├── terraform/vault-kms/                     # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 ├── scripts/
-│   ├── init-vault.sh                        # Automated Vault initialization, unseal, policy, and seed script
-│   └── setup-github-project.sh              # GitHub Projects v2 automation
+│   ├── init-vault.sh                        # Vault init (KMS-aware), auth, policies, roles, secret seeding
+│   └── validate-charts.sh                   # Build, lint, and render every chart
 └── README.md
 ```
 
@@ -111,13 +101,13 @@ graph TD
 
 ### Key Components
 
-1. **Vault CE Server Helm Application (`bootstrap/vault.yaml`)**:
-   - Deployed via official `hashicorp/vault` Helm chart as a single-replica StatefulSet in the `vault` namespace with a 10Gi PVC mounted at `/vault/data`.
-   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and internal Envoy Gateway route (`vault.pttr-dev-lab`) declared in `platform/vault/httproute.yaml`.
+1. **Vault CE Server (`platform/vault`)**:
+   - Umbrella chart over the official `hashicorp/vault` Helm chart, deployed as a single-replica StatefulSet in the `vault` namespace with a 10Gi PVC mounted at `/vault/data`.
+   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and internal Envoy Gateway route (`vault.pttr-dev-lab`) declared in `platform/vault/values.yaml`.
    - Upstream Helm packaging maintains StatefulSet, ConfigMap, and Service lifecycle cleanly.
 
-2. **Vault Secrets Operator Helm Application (`bootstrap/vault-secrets-operator.yaml`)**:
-   - Deployed via official `hashicorp/vault-secrets-operator` Helm chart with `defaultVaultConnection` configured to the in-cluster Vault server.
+2. **Vault Secrets Operator (`platform/vault-secrets-operator`)**:
+   - Umbrella chart over the official `hashicorp/vault-secrets-operator` Helm chart with `defaultVaultConnection` configured to the in-cluster Vault server.
    - Installs and manages VSO custom resource definitions (`VaultConnection`, `VaultAuth`, `VaultStaticSecret`, `VaultPKISecret`, `VaultDynamicSecret`).
    - Reconciles secrets continuously and updates native Kubernetes Secrets in workload namespaces.
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
@@ -128,22 +118,24 @@ graph TD
 
 ### Bootstrap & Initialization Runbook
 
-To initialize Vault on a fresh cluster, unseal the instance, enable the KV-v2 engine and Kubernetes auth, write ACL policies, configure auth roles, and seed baseline credentials:
+`ansible/rebuild.yml` runs this as part of a rebuild. To run it by hand against a running `vault-0`:
 
 ```bash
-# Execute the automated bootstrap script
-./scripts/init-vault.sh
+# Seed values are read from the environment (placeholders when unset); never pass them as arguments
+POKE_DB_PASSWORD=... MINIO_ROOT_PASSWORD=... ./scripts/init-vault.sh
 ```
 
 The script will:
-- Initialize the Vault storage backend (1 share, threshold 1 for homelab/development).
-- Save generated unseal keys and root token securely to `.vault-keys.json` (gitignored).
-- Unseal the Vault instance.
+- Initialize Vault (1 key share, threshold 1 for homelab/development). With AWS KMS auto-unseal it issues **recovery keys**
+  and Vault unseals itself; with Shamir sealing it issues unseal keys and unseals the instance.
+- Save the root token and keys to `.vault-keys.json` (gitignored). Move them to a password manager.
 - Enable the KV-v2 secrets engine at path `secret/`.
 - Enable and configure the Kubernetes auth method using the in-cluster API server.
 - Write ACL policies: `poke-db-policy`, `minio-policy`, and `argocd-policy`.
 - Bind Kubernetes auth roles for ServiceAccounts across `poke-db`, ephemeral preview namespaces (`poke-db-pr-*`), `minio`, and `argocd`.
-- Populate baseline secret key-values for `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`, and `secret/argocd/notifications`.
+- Seed `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`, and `secret/argocd/notifications` from environment
+  variables (`POKE_DB_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
+  `GITHUB_APP_PRIVATE_KEY`). Existing secrets are never overwritten unless `VAULT_RESEED=true`, so re-runs are safe.
 
 ### Secret Management & Rotation Runbook
 
@@ -185,7 +177,7 @@ kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/postgres
 kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/api \
   DB_PASSWORD="<new-api-db-password>"
 ```
-*Note: Because `apps/poke-db/base/vault-secrets.yaml` declares `rolloutRestartTargets` for `Deployment/api` and `Deployment/postgres`, updating these secrets will automatically trigger zero-downtime rolling updates of both workloads.*
+*Note: Because `apps/poke-db/values.yaml` declares `rolloutRestartTargets` for `Deployment/api` and `Deployment/postgres`, updating these secrets will automatically trigger zero-downtime rolling updates of both workloads.*
 
 ##### B. MinIO Object Storage Secrets (`platform/minio`)
 MinIO root credentials configure admin authentication for the S3 API and web console.
@@ -200,10 +192,11 @@ kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret minio \
 Argo CD notifications uses GitHub App credentials to comment and post commit statuses.
 
 ```bash
-kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret argocd/notifications \
+# Key names must match the $-references in platform/argocd/files/notifications.yaml
+kubectl exec -i -n vault vault-0 -- vault kv put -mount=secret argocd/notifications \
   github-app-id="<github-app-id>" \
   github-installation-id="<github-installation-id>" \
-  github-private-key=@/path/to/private-key.pem
+  github-privateKey=- < /path/to/private-key.pem
 ```
 
 ---
@@ -237,15 +230,15 @@ kubectl rollout status deployment/api -n poke-db
 
 #### 4. Handling Vault Pod Restarts (Unsealing)
 
-If the `vault-0` pod restarts, Vault starts in a **sealed** state. Existing in-cluster Kubernetes Secrets remain intact, so workloads experience zero downtime. To unseal Vault:
+Vault auto-unseals with AWS KMS (`platform/vault/values.yaml`), so a `vault-0` restart needs no action as long as the
+`vault-kms-credentials` Secret is valid and the KMS key is enabled. If it stays sealed, check the pod logs for KMS errors:
 
 ```bash
-# Automated unseal using init script
-./scripts/init-vault.sh
-
-# Or manual unseal using stored unseal key
-kubectl exec -it -n vault vault-0 -- vault operator unseal "<unseal-key-from-json>"
+kubectl exec -n vault vault-0 -- vault status     # Seal Type awskms, Sealed false
+kubectl logs -n vault vault-0 | grep -i -E 'seal|kms'
 ```
+
+Recovery keys (in your password manager) authorize recovery operations but **cannot** unseal Vault without KMS.
 
 ---
 
@@ -287,16 +280,16 @@ Open WebUI provides a ChatGPT-compatible web interface connected to the host Oll
 1. **Production Deployment (`promote.yml`)**:
    - When application code is merged to `main` in `JacobPotter/poke-db`, CI sends a `repository_dispatch` event
      (`promote-prod`) to this repository.
-   - The `.github/workflows/promote.yml` workflow updates `apps/poke-db/overlays/prod/kustomization.yaml` with the new
-     short SHA tags and commits the change to `main`.
-   - Argo CD synchronizes `apps/poke-db/overlays/prod` and rolls out the updated containers into the `poke-db`
+   - The `.github/workflows/promote.yml` workflow updates `api.image.tag` and `frontend.image.tag` in
+     `apps/poke-db/values-prod.yaml` (with `yq`) and commits the change to `main`.
+   - Argo CD synchronizes `apps/poke-db` with `values-prod.yaml` and rolls out the updated containers into the `poke-db`
      namespace.
 
 2. **Pull Request Preview Environments**:
-   - The Argo CD ApplicationSet (`bootstrap/poke-db-previews.yaml`) monitors PRs in `JacobPotter/poke-db` labeled
+   - The Argo CD ApplicationSet (`bootstrap/files/poke-db-previews.yaml`) monitors PRs in `JacobPotter/poke-db` labeled
      `preview`.
-   - For each matching PR, an ephemeral environment `poke-db-pr-<N>` is created referencing
-     `apps/poke-db/overlays/preview`, deploying PR-specific images (`:pr-<N>`), and exposing
+   - For each matching PR, an ephemeral environment `poke-db-pr-<N>` is created from the `apps/poke-db` chart with
+     `values-preview.yaml`, passing `pr-<N>` image tags and a `pr-<N>.` host prefix as values, and exposing
      traffic under `pr-<N>.poke-db.pttr-dev-lab` and `pr-<N>.poke-db.webwizardssoftware.com`.
    - Removing the `preview` label or closing the PR automatically destroys the preview environment.
 
@@ -308,26 +301,48 @@ The repository adopts the **App-of-Apps pattern** via `bootstrap/` to manage, re
 
 ### 1. Unified Bootstrap Deployment
 
-To deploy or register all applications across the cluster in a single step:
+`bootstrap/` is a Helm chart: every entry in `bootstrap/values.yaml` becomes an Argo CD Application pointing at a chart in
+this repo. Apply the root Application once; it then manages itself and everything else:
 
 ```bash
-# Apply root bootstrap aggregator (registers all platform, storage, secret, and application workloads)
-kubectl apply -k bootstrap/
+kubectl apply -f bootstrap/root-app.yaml
 ```
 
-This registers:
-- `root-bootstrap` (`bootstrap/root-app.yaml`)
-- `platform` (`bootstrap/platform.yaml` tracking `platform/`)
-- `minio` (`bootstrap/minio.yaml` tracking `platform/minio/`)
-- `vault` (`bootstrap/vault.yaml` tracking official `hashicorp/vault` Helm chart)
-- `vault-secrets-operator` (`bootstrap/vault-secrets-operator.yaml` tracking official `hashicorp/vault-secrets-operator` Helm chart)
-- `poke-db-prod` (`bootstrap/poke-db-prod.yaml` tracking `apps/poke-db/overlays/prod`)
-- `poke-db-previews` (`bootstrap/poke-db-previews.yaml` ApplicationSet)
-- `open-webui` (`bootstrap/open-webui.yaml` tracking `apps/open-webui/overlays/prod`)
+| Application | Chart | Namespace | Sync wave |
+|---|---|---|---|
+| `metallb` | `platform/metallb` | `metallb-system` | -4 |
+| `envoy-gateway` (server-side apply) | `platform/envoy-gateway` | `envoy-gateway-system` | -3 |
+| `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
+| `vault` (manual sync) | `platform/vault` | `vault` | -1 |
+| `gateway` | `platform/gateway` | `default` | 0 |
+| `argocd-config` | `platform/argocd` | `argocd` | 0 |
+| `minio` | `platform/minio` | `minio` | 0 |
+| `poke-db-prod` | `apps/poke-db` + `values-prod.yaml` | `poke-db` | 1 |
+| `open-webui` | `apps/open-webui` | `open-webui` | 1 |
+| `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
+
+Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)
+use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge once the CRDs exist.
+
+To add a component: create a chart (depend on `charts/common` via `file://../../charts/common`), then add an entry to
+`bootstrap/values.yaml`.
+
+### Fresh Cluster Rebuild Runbook
+
+Long-lived AWS resources stay in Terraform; the disposable cluster is rebuilt by Ansible (details in
+[`ansible/README.md`](ansible/README.md)):
+
+1. One time: `terraform -chdir=terraform/vault-kms apply` (KMS key, alias, IAM policy).
+2. Create the encrypted secrets file: `ansible/inventory/group_vars/all/secrets.yml` from `secrets.example.yml`
+   (KMS access key, TLS cert/key, optional seed values), then `ansible-vault encrypt` it.
+3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes and reinstalls k3s, installs Argo CD,
+   creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, and runs `scripts/init-vault.sh`.
+4. Move the root token and recovery key from `.vault-keys.json` to a password manager.
+5. Confirm `kubectl get vaultstaticsecrets -A` shows every secret synced and all Applications are Synced/Healthy.
 
 ### 2. Custom ArgoCD Health Checks for Vault Secrets Operator
 
-To ensure ArgoCD accurately evaluates the health of custom resources without false-positive progressing or degraded states, custom Lua scripts are configured in `platform/argocd/argocd-cm.yaml` aligned with the VSO OpenAPI status schemas:
+To ensure ArgoCD accurately evaluates the health of custom resources without false-positive progressing or degraded states, custom Lua scripts are configured in `platform/argocd/files/health/` (rendered into `argocd-cm`) aligned with the VSO OpenAPI status schemas:
 - `secrets.hashicorp.com/VaultConnection`: Evaluates `status.valid == true` as `Healthy` and `status.valid == false` or `status.error` as `Degraded`.
 - `secrets.hashicorp.com/VaultAuth`: Evaluates `status.valid == true` as `Healthy` and `status.valid == false` or `status.error` as `Degraded`.
 - `secrets.hashicorp.com/VaultStaticSecret`: Evaluates presence of `status.secretMAC` as `Healthy` and `status.error` as `Degraded`.
@@ -338,18 +353,19 @@ To ensure ArgoCD accurately evaluates the health of custom resources without fal
 
 ## Local Validation
 
-Render all manifests locally with Kustomize:
+Build dependencies, lint, and render every chart (with each `values-<env>.yaml`):
 
 ```bash
-# Applications
-kubectl kustomize apps/open-webui/overlays/prod
-kubectl kustomize apps/poke-db/overlays/prod
-kubectl kustomize apps/poke-db/overlays/preview
+scripts/validate-charts.sh rendered/     # rendered manifests are written to rendered/
+```
 
-# Platform & Ingress
-kubectl kustomize platform/argocd
-kubectl kustomize platform/gateway
-kubectl kustomize platform/minio
-kubectl kustomize platform/vault
-kubectl kustomize platform/
+Render a single chart/environment:
+
+```bash
+helm dependency build apps/poke-db
+helm template poke-db-prod apps/poke-db -n poke-db -f apps/poke-db/values-prod.yaml
+
+# Simulate a PR preview
+helm template poke-db-pr-42 apps/poke-db -n poke-db-pr-42 -f apps/poke-db/values-preview.yaml \
+  --set api.image.tag=pr-42,frontend.image.tag=pr-42,routes.hostPrefix=pr-42.
 ```

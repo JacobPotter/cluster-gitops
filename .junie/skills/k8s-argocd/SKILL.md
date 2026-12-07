@@ -1,25 +1,25 @@
 ---
 name: k8s-argocd
-description: Guidelines for Kubernetes and ArgoCD GitOps workflows, manifest-based modifications, ApplicationSet previews, and namespace safety in poke-db-gitops. Cross-references k8s-gitops-deployment.
+description: Guidelines for Kubernetes and ArgoCD GitOps workflows, manifest-based modifications, ApplicationSet previews, and namespace safety in cluster-gitops. Cross-references k8s-gitops-deployment.
 ---
 
 # Kubernetes & ArgoCD Local Development Protocol
 
 ## Context
-- **Infrastructure**: Kubernetes Kustomize manifests in the dedicated GitOps repository [`poke-db-gitops`](https://github.com/JacobPotter/poke-db-gitops) (`base/`, `overlays/`)
-- **Deployment Engine**: ArgoCD tracking the `poke-db-gitops` repository (`apps/`)
+- **Infrastructure**: Helm charts in [`cluster-gitops`](https://github.com/JacobPotter/cluster-gitops) (`apps/`, `platform/`, shared `charts/common` library; per-environment `values-<env>.yaml`)
+- **Deployment Engine**: ArgoCD App-of-Apps Helm chart in `bootstrap/` (`bootstrap/values.yaml`)
 - **Environment**: Production (`poke-db`) and ephemeral preview (`poke-db-pr-<N>`) namespaces
 - **Tooling**: Assume `kubectl` and `argocd` CLIs are installed and configured locally to interact directly with the cluster.
-- **Primary Reference**: See `poke-db-gitops` for comprehensive release flow and directory structure.
+- **Primary Reference**: See the `k8s-gitops-deployment` skill and `README.md` for the release flow and directory structure.
 
 ## Execution Steps
 
 1. Infrastructure Modifications:
    - **NEVER** run `kubectl apply` directly for long-term application resources.
-   - All changes to deployments, services, ingress, configmaps, or secrets must be made by modifying manifests in the `poke-db-gitops` repository (`base/` or `overlays/`).
+   - All changes to deployments, services, ingress, configmaps, or secrets must be made by modifying the owning Helm chart in `cluster-gitops` (`templates/` or `values*.yaml`).
 
 2. ArgoCD Compliance & Sync:
-   - When modifying an ArgoCD Application manifest (`apps/argocd-prod.yaml` or `apps/argocd-preview-appset.yaml` in `poke-db-gitops`), ensure target revisions and destination namespaces match cluster expectations.
+   - When modifying an ArgoCD Application manifest (`bootstrap/values.yaml` or `bootstrap/files/poke-db-previews.yaml`), ensure target revisions and destination namespaces match cluster expectations.
    - Verify that remote HEAD references and branches in Application specs are reachable and valid.
 
 3. Diagnostics with CLI & Kubernetes MCP:

@@ -1,0 +1,46 @@
+{{- define "open-webui.spec" -}}
+image:
+  {{- toYaml .Values.image | nindent 2 }}
+strategy:
+  type: Recreate
+ports:
+  - name: http
+    containerPort: 8080
+env:
+  - name: HOST_IP
+    valueFrom:
+      fieldRef:
+        fieldPath: status.hostIP
+  - name: OLLAMA_BASE_URL
+    value: "http://$(HOST_IP):{{ .Values.ollamaPort }}"
+  - name: WEBUI_AUTH
+    value: "true"
+  - name: DATA_DIR
+    value: /app/backend/data
+persistence:
+  claimName: open-webui-data
+  mountPath: /app/backend/data
+  size: {{ .Values.storageSize }}
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+service:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "open-webui" "spec" (include "open-webui.spec" . | fromYaml)) }}

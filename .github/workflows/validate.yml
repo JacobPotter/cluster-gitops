@@ -1,0 +1,39 @@
+name: Validate Helm Charts and Ansible
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4   # Match the Helm major version bundled with Argo CD.
+
+      - name: Lint and render every chart
+        run: scripts/validate-charts.sh rendered
+
+      - name: Upload rendered manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manifests
+          path: rendered/
+
+  ansible:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check and lint the rebuild playbook
+        run: |
+          pipx run --spec ansible-core ansible-playbook rebuild.yml --syntax-check
+          pipx run ansible-lint rebuild.yml

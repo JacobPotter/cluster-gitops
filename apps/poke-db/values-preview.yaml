@@ -1,0 +1,7 @@
+# Per-PR preview environment overrides.
+# The poke-db-previews ApplicationSet (bootstrap/files/poke-db-previews.yaml) also sets,
+# per pull request N:
+#   api.image.tag / frontend.image.tag: pr-N
+#   routes.hostPrefix: "pr-N."   -> pr-N.poke-db.pttr-dev-lab, pr-N.poke-db.webwizardssoftware.com
+# Add preview-only overrides (smaller volumes, fewer replicas, ...) here.
+{}

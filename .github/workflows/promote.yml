@@ -18,11 +18,17 @@ jobs:
           ref: main
 
       - name: Update Prod Image Tags
-        working-directory: apps/poke-db/overlays/prod
+        env:
+          API_IMAGE: ${{ github.event.client_payload.api_image }}
+          FRONTEND_IMAGE: ${{ github.event.client_payload.frontend_image }}
         run: |
-          kustomize edit set image \
-            "ghcr.io/jacobpotter/poke-db-api=${{ github.event.client_payload.api_image }}" \
-            "ghcr.io/jacobpotter/poke-db-frontend=${{ github.event.client_payload.frontend_image }}"
+          # Payload images are full references (repo:tag); values-prod.yaml only pins tags.
+          export API_TAG="${API_IMAGE##*:}" FRONTEND_TAG="${FRONTEND_IMAGE##*:}"
+          if [ -z "$API_TAG" ] || [ -z "$FRONTEND_TAG" ]; then
+            echo "Missing image tag in payload" >&2; exit 1
+          fi
+          yq -i '.api.image.tag = strenv(API_TAG) | .frontend.image.tag = strenv(FRONTEND_TAG)' apps/poke-db/values-prod.yaml
+          cat apps/poke-db/values-prod.yaml
 
       - name: Commit and Push
         run: |

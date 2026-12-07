@@ -1,0 +1,9 @@
+apiVersion: v2
+name: platform-metallb
+description: MetalLB (L2 mode) plus the LAN address pool used by the Envoy Gateway LoadBalancer.
+type: application
+version: 0.1.0
+dependencies:
+  - name: metallb
+    version: 0.16.2
+    repository: https://metallb.github.io/metallb

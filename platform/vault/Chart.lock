@@ -1,0 +1,9 @@
+dependencies:
+- name: vault
+  repository: https://helm.releases.hashicorp.com
+  version: 0.28.1
+- name: common
+  repository: file://../../charts/common
+  version: 0.1.0
+digest: sha256:03b1a7a37cc1fff33c0dbd4220af9d954928943d8a5cb7beb4251955627c7294
+generated: "2026-12-07T10:17:39.913469-05:00"

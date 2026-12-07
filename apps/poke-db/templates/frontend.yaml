@@ -1,0 +1,11 @@
+{{- define "poke-db.frontend" -}}
+image:
+  {{- toYaml .Values.frontend.image | nindent 2 }}
+ports:
+  - containerPort: 80
+service:
+  ports:
+    - port: 80
+      targetPort: 80
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "frontend" "spec" (include "poke-db.frontend" . | fromYaml)) }}

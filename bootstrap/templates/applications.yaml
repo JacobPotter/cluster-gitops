@@ -1,0 +1,46 @@
+{{- range $i, $app := .Values.applications }}
+{{- if $i }}
+---
+{{- end }}
+{{- $autoSync := ternary $app.autoSync true (hasKey $app "autoSync") }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $app.name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $app.syncWave | default 0 | quote }}
+    {{- if $app.notifications }}
+    {{- include "bootstrap.notificationAnnotations" . | nindent 4 }}
+    {{- end }}
+spec:
+  project: default
+  source:
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.targetRevision }}
+    path: {{ $app.path }}
+    helm:
+      releaseName: {{ $app.name }}
+      valueFiles:
+        - values.yaml
+        {{- range $app.valueFiles }}
+        - {{ . }}
+        {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $app.namespace }}
+  syncPolicy:
+    {{- if $autoSync }}
+    automated:
+      prune: true
+      selfHeal: true
+    {{- end }}
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+      {{- if $app.serverSideApply }}
+      - ServerSideApply=true
+      {{- end }}
+    retry:
+      {{- toYaml $.Values.retry | nindent 6 }}
+{{- end }}

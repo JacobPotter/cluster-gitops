@@ -1,0 +1,4 @@
+gatewayClassName: eg
+
+# Values for the upstream gateway-helm chart.
+gateway-helm: {}

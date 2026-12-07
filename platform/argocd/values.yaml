@@ -1,0 +1,23 @@
+url: https://argo.webwizardssoftware.com
+
+server:
+  insecure: true   # TLS is terminated at the Gateway
+
+routes:
+  backend:
+    name: argocd-server
+    port: 80
+  public:
+    hosts:
+      - argo.pttr-dev-lab
+      - argo.webwizardssoftware.com
+  lan:
+    hosts:
+      - argo.pttr-dev-lab
+
+vault:
+  role: argocd
+  serviceAccount: default
+  secrets:
+    - name: argocd-notifications-secret
+      path: argocd/notifications

@@ -4,7 +4,12 @@
 # ==============================================================================
 # This script initializes Vault, unseals the instance, enables KV-v2 secrets
 # engine, configures Kubernetes ServiceAccount authentication, defines targeted
-# ACL policies, binds Kubernetes auth roles, and seeds initial development secrets.
+# ACL policies, binds Kubernetes auth roles, and seeds initial secrets.
+# Safe to re-run: existing secrets are never overwritten (set VAULT_RESEED=true
+# to force), and an already-initialized Vault is only configured.
+#
+# Auto-unseal (e.g. AWS KMS) is detected from `vault status`: Vault is then
+# initialized with recovery keys instead of unseal keys.
 #
 # Usage:
 #   ./scripts/init-vault.sh [--namespace <vault-namespace>] [--keys-file <path>]
@@ -13,6 +18,12 @@
 #   VAULT_NAMESPACE   Kubernetes namespace where Vault is running (default: vault)
 #   VAULT_KEYS_FILE   Path to save/load unseal keys and root token (default: .vault-keys.json)
 #   VAULT_ADDR        Vault address (default: http://127.0.0.1:8200 or in-pod exec)
+#   VAULT_RESEED      Overwrite existing seeded secrets when "true" (default: false)
+#
+# Seed values (placeholders are used when unset; never pass real values as CLI args):
+#   POKE_DB_PASSWORD                    poke-db/api DB_PASSWORD and poke-db/postgres POSTGRES_PASSWORD
+#   MINIO_ROOT_USER, MINIO_ROOT_PASSWORD
+#   GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY   (Argo CD notifications)
 # ==============================================================================
 
 set -euo pipefail
@@ -80,9 +91,8 @@ elif command -v kubectl &> /dev/null; then
   if ! kubectl get pod "${VAULT_POD}" -n "${VAULT_NAMESPACE}" &> /dev/null; then
     echo "❌ Error: Pod '${VAULT_POD}' does not exist in namespace '${VAULT_NAMESPACE}'."
     echo ""
-    echo "👉 To resolve this, apply the Vault Helm application to your cluster first:"
-    echo "   kubectl apply -f bootstrap/vault.yaml"
-    echo "   (or trigger an ArgoCD synchronization of the vault application)"
+    echo "👉 To resolve this, sync the 'vault' Argo CD Application first:"
+    echo "   argocd app sync vault"
     exit 1
   fi
 
@@ -126,13 +136,21 @@ fi
 
 IS_INITIALIZED=$(echo "${INIT_STATUS}" | jq -r '.initialized')
 IS_SEALED=$(echo "${INIT_STATUS}" | jq -r '.sealed')
+SEAL_TYPE=$(echo "${INIT_STATUS}" | jq -r '.type // "shamir"')
+echo "ℹ️  Seal type: ${SEAL_TYPE}"
 
 UNSEAL_KEY=""
 ROOT_TOKEN=""
 
 if [[ "${IS_INITIALIZED}" == "false" ]]; then
-  echo "📦 Initializing Vault instance (1 share, threshold 1)..."
-  INIT_OUTPUT=$(vault_cmd operator init -key-shares=1 -key-threshold=1 -format=json)
+  if [[ "${SEAL_TYPE}" == "shamir" ]]; then
+    echo "📦 Initializing Vault instance (1 unseal key share, threshold 1)..."
+    INIT_OUTPUT=$(vault_cmd operator init -key-shares=1 -key-threshold=1 -format=json)
+  else
+    # Auto-unseal: -key-shares is rejected; Vault issues recovery keys instead.
+    echo "📦 Initializing Vault instance with ${SEAL_TYPE} auto-unseal (1 recovery key share, threshold 1)..."
+    INIT_OUTPUT=$(vault_cmd operator init -recovery-shares=1 -recovery-threshold=1 -format=json)
+  fi
   echo "${INIT_OUTPUT}" > "${VAULT_KEYS_FILE}"
   chmod 600 "${VAULT_KEYS_FILE}" 2>/dev/null || true
   
@@ -140,7 +158,18 @@ if [[ "${IS_INITIALIZED}" == "false" ]]; then
   ROOT_TOKEN=$(echo "${INIT_OUTPUT}" | jq -r '.root_token')
   
   echo "✅ Vault initialized successfully!"
-  echo "🔑 Keys saved securely to: ${VAULT_KEYS_FILE}"
+  echo "🔑 Root token and keys saved to: ${VAULT_KEYS_FILE} (move them to a password manager)"
+  if [[ "${SEAL_TYPE}" != "shamir" ]]; then
+    echo "⏳ Waiting for ${SEAL_TYPE} auto-unseal..."
+    for attempt in {1..20}; do
+      if vault_cmd status -format=json 2>/dev/null | jq -e '.sealed == false' &>/dev/null; then
+        IS_SEALED=false; break
+      fi
+      sleep 3
+    done
+  else
+    IS_SEALED=true
+  fi
 else
   echo "ℹ️  Vault is already initialized."
   if [[ -f "${VAULT_KEYS_FILE}" ]]; then
@@ -292,26 +321,50 @@ vault_cmd write auth/kubernetes/role/argocd \
   ttl=1h
 
 # ------------------------------------------------------------------------------
-# 7. Seed Initial Baseline Secrets
+# 7. Seed Initial Secrets
 # ------------------------------------------------------------------------------
-echo "🌱 Seeding baseline secret: secret/poke-db/api..."
-vault_cmd kv put -mount=secret poke-db/api \
-  DB_PASSWORD="postgres"
+# Values are piped as JSON on stdin (`vault kv put <path> -`) so they never
+# appear in process arguments. Existing secrets are left alone unless
+# VAULT_RESEED=true.
+seed_secret() {
+  local path="$1" json="$2"
+  if [[ "${VAULT_RESEED:-false}" != "true" ]] && vault_cmd kv get -mount=secret "${path}" &>/dev/null; then
+    echo "ℹ️  secret/${path} already exists; leaving it unchanged."
+    return
+  fi
+  echo "🌱 Seeding secret/${path}..."
+  if [[ "${USE_KUBECTL}" == "true" ]]; then
+    printf '%s\n' "${json}" | kubectl exec -i -n "${VAULT_NAMESPACE}" "${VAULT_POD}" -- \
+      env VAULT_TOKEN="${VAULT_TOKEN:-}" vault kv put -mount=secret "${path}" - > /dev/null
+  else
+    printf '%s\n' "${json}" | vault kv put -mount=secret "${path}" - > /dev/null
+  fi
+}
 
-echo "🌱 Seeding baseline secret: secret/poke-db/postgres..."
-vault_cmd kv put -mount=secret poke-db/postgres \
-  POSTGRES_PASSWORD="postgres"
+warn_placeholder() {
+  if [[ -z "${!1:-}" ]]; then
+    echo "⚠️  ${1} is not set; seeding a placeholder value. Replace it in Vault before relying on it."
+  fi
+}
+for var in POKE_DB_PASSWORD MINIO_ROOT_PASSWORD GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY; do
+  warn_placeholder "${var}"
+done
 
-echo "🌱 Seeding baseline secret: secret/minio..."
-vault_cmd kv put -mount=secret minio \
-  MINIO_ROOT_USER="minioadmin" \
-  MINIO_ROOT_PASSWORD="minioadminpassword"
+POKE_DB_PASSWORD="${POKE_DB_PASSWORD:-postgres}"
+seed_secret poke-db/api "$(jq -n --arg pw "${POKE_DB_PASSWORD}" '{DB_PASSWORD: $pw}')"
+seed_secret poke-db/postgres "$(jq -n --arg pw "${POKE_DB_PASSWORD}" '{POSTGRES_PASSWORD: $pw}')"
 
-echo "🌱 Seeding baseline secret: secret/argocd/notifications..."
-vault_cmd kv put -mount=secret argocd/notifications \
-  github-app-id="12345" \
-  github-installation-id="67890" \
-  github-private-key="-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0...\n-----END RSA PRIVATE KEY-----"
+seed_secret minio "$(jq -n \
+  --arg user "${MINIO_ROOT_USER:-minioadmin}" \
+  --arg pw "${MINIO_ROOT_PASSWORD:-minioadminpassword}" \
+  '{MINIO_ROOT_USER: $user, MINIO_ROOT_PASSWORD: $pw}')"
+
+# Key names must match the $-references in platform/argocd/files/notifications.yaml.
+seed_secret argocd/notifications "$(jq -n \
+  --arg id "${GITHUB_APP_ID:-12345}" \
+  --arg inst "${GITHUB_APP_INSTALLATION_ID:-67890}" \
+  --arg key "${GITHUB_APP_PRIVATE_KEY:-placeholder}" \
+  '{"github-app-id": $id, "github-installation-id": $inst, "github-privateKey": $key}')"
 
 echo ""
 echo "================================================================="

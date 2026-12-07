@@ -1,0 +1,24 @@
+# Versions. Bump deliberately; everything after Argo CD is pinned in Git.
+k3s_version: v1.37.3+k3s1
+argocd_version: v3.6.4
+
+k3s_node_ip: "{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}"
+
+# Written to /etc/rancher/k3s/config.yaml. Traefik and ServiceLB are disabled
+# so MetalLB + Envoy Gateway (managed by Argo CD) own ports 80/443.
+k3s_config:
+  disable:
+    - traefik
+    - servicelb
+  tls-san:
+    - "{{ k3s_node_ip }}"
+  write-kubeconfig-mode: "0600"
+
+# Local paths (on the machine running Ansible).
+repo_root: "{{ playbook_dir | dirname }}"
+kubeconfig_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/cluster-gitops.yaml"
+vault_keys_file: "{{ repo_root }}/.vault-keys.json"
+
+# Secrets that are not in Git (values come from secrets.yml).
+tls_secret_name: webwizardssoftware-tls
+tls_secret_namespace: default

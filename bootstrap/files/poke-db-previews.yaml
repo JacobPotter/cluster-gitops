@@ -1,0 +1,61 @@
+# One preview environment per open PR labelled "preview" in JacobPotter/poke-db.
+# Each gets namespace poke-db-pr-<N>, its own Postgres, and PR-specific
+# images (pr-<N>) published by CI. Routes are exposed at pr-<N>.poke-db.pttr-dev-lab and pr-<N>.poke-db.webwizardssoftware.com.
+# The refresh-db-seed PostSync hook seeds it on first sync.
+# Removing the label or closing the PR deletes the Application; delete the
+# leftover namespace with: kubectl delete ns poke-db-pr-<N>
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: poke-db-previews
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        requeueAfterSeconds: 300
+        github:
+          owner: JacobPotter
+          repo: poke-db
+          labels:
+            - preview
+  template:
+    metadata:
+      name: 'poke-db-pr-{{.number}}'
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-running.github: ""
+        notifications.argoproj.io/subscribe.on-sync-succeeded.github: ""
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ""
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ""
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/JacobPotter/cluster-gitops.git
+        targetRevision: main
+        path: apps/poke-db
+        helm:
+          releaseName: 'poke-db-pr-{{.number}}'
+          valueFiles:
+            - values.yaml
+            - values-preview.yaml
+          valuesObject:
+            api:
+              image:
+                tag: 'pr-{{.number}}'
+            frontend:
+              image:
+                tag: 'pr-{{.number}}'
+            routes:
+              hostPrefix: 'pr-{{.number}}.'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'poke-db-pr-{{.number}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

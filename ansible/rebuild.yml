@@ -1,0 +1,267 @@
+# Rebuilds the single-node k3s cluster from scratch and hands off to Argo CD.
+#
+# DESTRUCTIVE: the `k3s` tag uninstalls k3s, which deletes every cluster
+# resource and all local-path volumes on the node.
+#
+#   ansible-playbook rebuild.yml -K --ask-vault-pass                    # full rebuild
+#   ansible-playbook rebuild.yml -K --ask-vault-pass --skip-tags k3s    # re-run day-0 only
+#
+# See ansible/README.md.
+
+- name: Preflight
+  hosts: control
+  gather_facts: false
+  tasks:
+    - name: Check required secrets are defined
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - kms_aws_access_key_id | default('') | length > 0
+          - kms_aws_secret_access_key | default('') | length > 0
+          - tls_certificate | default('') | length > 0
+          - tls_private_key | default('') | length > 0
+        fail_msg: >-
+          Missing secrets. Create inventory/group_vars/all/secrets.yml from
+          secrets.example.yml and run with --ask-vault-pass (see ansible/README.md).
+        quiet: true
+
+    - name: Check local tools
+      tags: [always]
+      ansible.builtin.command: "which {{ item }}"
+      loop: [kubectl, jq]
+      changed_when: false
+
+    - name: Confirm the wipe
+      tags: [k3s]
+      when: not (confirm_wipe | default(false) | bool)
+      block:
+        - name: Ask for confirmation
+          ansible.builtin.pause:
+            prompt: >-
+              This UNINSTALLS k3s on {{ groups['k3s_server'][0] }}
+              ({{ k3s_node_ip }}) and destroys all cluster data and volumes.
+              Type the host name to continue
+          register: wipe_confirmation
+
+        - name: Verify confirmation
+          ansible.builtin.assert:
+            that: wipe_confirmation.user_input == groups['k3s_server'][0]
+            fail_msg: Confirmation did not match; nothing was changed.
+            quiet: true
+
+- name: Install k3s
+  hosts: k3s_server
+  become: true
+  tags: [k3s]
+  tasks:
+    - name: Check for an existing k3s install
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s-uninstall.sh
+      register: k3s_uninstall_script
+
+    - name: Uninstall existing k3s (wipes the cluster)
+      ansible.builtin.command: /usr/local/bin/k3s-uninstall.sh
+      when: k3s_uninstall_script.stat.exists
+      changed_when: true
+
+    - name: Create k3s config directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+    - name: Write k3s config
+      ansible.builtin.copy:
+        content: "{{ k3s_config | to_nice_yaml }}"
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+
+    - name: Download the k3s installer
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /tmp/k3s-install.sh
+        mode: "0700"
+
+    - name: Install k3s {{ k3s_version }}
+      ansible.builtin.command: /tmp/k3s-install.sh
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Wait for the node to be Ready
+      ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=10s
+      register: node_ready
+      until: node_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: Read the admin kubeconfig
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/k3s.yaml
+      register: k3s_kubeconfig
+      no_log: true
+
+    - name: Create local ~/.kube
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ kubeconfig_path | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write kubeconfig to {{ kubeconfig_path }}
+      delegate_to: localhost
+      become: false
+      ansible.builtin.copy:
+        content: >-
+          {{ k3s_kubeconfig.content | b64decode
+             | replace('https://127.0.0.1:6443', 'https://' ~ k3s_node_ip ~ ':6443') }}
+        dest: "{{ kubeconfig_path }}"
+        mode: "0600"
+      no_log: true
+
+- name: Bootstrap Argo CD and hand off to GitOps
+  hosts: control
+  gather_facts: false
+  tags: [cluster]
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  vars:
+    sync_operation:
+      operation:
+        initiatedBy:
+          username: ansible
+        sync: {}
+  tasks:
+    - name: Create namespaces
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        kubectl create namespace {{ item }} --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      loop: [argocd, vault]
+      register: namespaces
+      changed_when: "'created' in namespaces.stdout"
+
+    - name: Install Argo CD {{ argocd_version }}
+      ansible.builtin.command: >-
+        kubectl apply -n argocd --server-side --force-conflicts
+        -f https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
+      changed_when: true
+
+    - name: Wait for Argo CD
+      ansible.builtin.command: kubectl -n argocd rollout status {{ item }} --timeout=300s
+      loop:
+        - deployment/argocd-server
+        - deployment/argocd-repo-server
+        - deployment/argocd-applicationset-controller
+        - statefulset/argocd-application-controller
+      changed_when: false
+
+    - name: Create vault-kms-credentials
+      ansible.builtin.command: kubectl apply -f -
+      args:
+        stdin: "{{ manifest | to_json }}"
+      vars:
+        manifest:
+          apiVersion: v1
+          kind: Secret
+          type: Opaque
+          metadata:
+            name: vault-kms-credentials
+            namespace: vault
+          stringData:
+            AWS_ACCESS_KEY_ID: "{{ kms_aws_access_key_id }}"
+            AWS_SECRET_ACCESS_KEY: "{{ kms_aws_secret_access_key }}"
+      register: kms_secret
+      changed_when: "'unchanged' not in kms_secret.stdout"
+      no_log: true
+
+    - name: Create {{ tls_secret_name }}
+      ansible.builtin.command: kubectl apply -f -
+      args:
+        stdin: "{{ manifest | to_json }}"
+      vars:
+        manifest:
+          apiVersion: v1
+          kind: Secret
+          type: kubernetes.io/tls
+          metadata:
+            name: "{{ tls_secret_name }}"
+            namespace: "{{ tls_secret_namespace }}"
+          stringData:
+            tls.crt: "{{ tls_certificate }}"
+            tls.key: "{{ tls_private_key }}"
+      register: tls_secret
+      changed_when: "'unchanged' not in tls_secret.stdout"
+      no_log: true
+
+    - name: Apply the root Application
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/bootstrap/root-app.yaml
+      register: root_app
+      changed_when: "'unchanged' not in root_app.stdout"
+
+    - name: Sync root-bootstrap
+      ansible.builtin.command:
+        argv: [kubectl, -n, argocd, patch, application, root-bootstrap,
+               --type, merge, -p, "{{ sync_operation | to_json }}"]
+      changed_when: true
+
+    - name: Wait for the vault Application to be created
+      ansible.builtin.command: kubectl -n argocd get application vault
+      register: vault_app
+      until: vault_app.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: Sync vault (manual-sync Application)
+      ansible.builtin.command:
+        argv: [kubectl, -n, argocd, patch, application, vault,
+               --type, merge, -p, "{{ sync_operation | to_json }}"]
+      changed_when: true
+
+    - name: Wait for vault-0 to be Running
+      ansible.builtin.command: kubectl -n vault get pod vault-0 -o jsonpath={.status.phase}
+      register: vault_pod
+      until: vault_pod.stdout == 'Running'
+      retries: 60
+      delay: 10
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if vault-0 never started
+      ansible.builtin.fail:
+        msg: >-
+          vault-0 is not Running. Check: kubectl -n argocd get application vault;
+          kubectl -n vault describe pod vault-0
+      when: vault_pod.stdout != 'Running'
+
+    - name: Initialize and configure Vault
+      ansible.builtin.command: "{{ repo_root }}/scripts/init-vault.sh --keys-file {{ vault_keys_file }}"
+      args:
+        chdir: "{{ repo_root }}"
+      environment:
+        VAULT_ADDR: ""   # force the kubectl exec path
+        POKE_DB_PASSWORD: "{{ poke_db_password | default('') }}"
+        MINIO_ROOT_USER: "{{ minio_root_user | default('') }}"
+        MINIO_ROOT_PASSWORD: "{{ minio_root_password | default('') }}"
+        GITHUB_APP_ID: "{{ github_app_id | default('') }}"
+        GITHUB_APP_INSTALLATION_ID: "{{ github_app_installation_id | default('') }}"
+        GITHUB_APP_PRIVATE_KEY: "{{ github_app_private_key | default('') }}"
+      register: vault_init
+      changed_when: "'Initializing Vault' in vault_init.stdout or 'Seeding' in vault_init.stdout"
+
+    - name: Vault output
+      ansible.builtin.debug:
+        var: vault_init.stdout_lines
+
+    - name: Next steps
+      ansible.builtin.debug:
+        msg:
+          - "Kubeconfig: export KUBECONFIG={{ kubeconfig_path }}"
+          - "Argo CD admin password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
+          - "Move the root token and recovery key in {{ vault_keys_file }} to your password manager, then delete the file."
+          - "Watch the rollout: kubectl -n argocd get applications"

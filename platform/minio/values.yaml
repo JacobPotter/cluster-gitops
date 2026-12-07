@@ -1,0 +1,15 @@
+image:
+  repository: cgr.dev/chainguard/minio
+  tag: latest
+
+storageSize: 10Gi
+
+vault:
+  role: minio
+  serviceAccount: default
+  secrets:
+    - name: minio-secret
+      path: minio
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: minio

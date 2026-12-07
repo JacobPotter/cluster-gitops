@@ -1,0 +1,9 @@
+apiVersion: v2
+name: argocd-config
+description: Declarative configuration for the out-of-band Argo CD install (ConfigMaps, routes, notification secrets).
+type: application
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

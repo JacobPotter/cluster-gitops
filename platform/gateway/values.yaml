@@ -1,0 +1,9 @@
+name: envoy-gateway
+gatewayClassName: eg
+tlsSecretName: webwizardssoftware-tls
+
+# Public hostnames redirected from HTTP to HTTPS (301).
+httpsRedirectHosts:
+  - argo.webwizardssoftware.com
+  - poke-db.webwizardssoftware.com
+  - "*.poke-db.webwizardssoftware.com"
