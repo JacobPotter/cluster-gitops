@@ -59,9 +59,11 @@ cluster-gitops/
 ├── terraform/
 │   ├── vault-kms/                           # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 │   ├── vault-config/                        # Vault in-cluster config: applies modules/vault
-│   └── modules/vault/                       # KV mount, ACL policies (policies/*.hcl), Kubernetes auth roles, baseline secrets
+│   ├── minio-config/                        # MinIO buckets, users, policies: applies modules/minio
+│   ├── modules/vault/                       # KV mount, ACL policies (policies/*.hcl), Kubernetes auth roles, baseline secrets
+│   └── modules/minio/                       # Buckets + lifecycle, IAM policies, service users, credentials to Vault
 ├── scripts/
-│   ├── apply-vault-config.sh                # Port-forward Vault and apply terraform/vault-config
+│   ├── apply-terraform.sh                   # Port-forward Vault/MinIO and apply terraform/vault-config, minio-config
 │   └── validate-charts.sh                   # Build, lint, and render every chart
 └── README.md
 ```
@@ -127,7 +129,8 @@ graph TD
 1. **Initialize** (Ansible tasks): `vault operator init` with 1 share and threshold 1 (homelab). With AWS KMS auto-unseal it
    issues **recovery keys** and Vault unseals itself; with Shamir sealing it issues unseal keys and Ansible unseals Vault.
    The root token and keys are saved to `.vault-keys.json` (git-ignored, mode 0600). Move them to a password manager.
-2. **Configure** (Terraform, `scripts/apply-vault-config.sh`): applies `terraform/vault-config`.
+2. **Configure** (Terraform, `scripts/apply-terraform.sh`): applies `terraform/vault-config`, waits for MinIO, then
+   applies `terraform/minio-config`.
 
 ### Vault Configuration (Terraform)
 
@@ -146,11 +149,12 @@ graph TD
 Seed values come from `TF_VAR_*` variables (Ansible passes them from `secrets.yml`). Unset passwords are generated
 randomly; unset GitHub App fields are seeded as `REPLACE_ME`, to be replaced in Vault.
 
-To apply by hand (port-forwards `svc/vault`, reads the token from `VAULT_TOKEN` or `.vault-keys.json`, and shows the plan
-before applying):
+To apply by hand (port-forwards `svc/vault`, and `svc/minio` for the MinIO stack; reads the token from `VAULT_TOKEN` or
+`.vault-keys.json`; shows each plan before applying):
 
 ```bash
-./scripts/apply-vault-config.sh
+./scripts/apply-terraform.sh                 # vault-config, then minio-config
+./scripts/apply-terraform.sh vault-config    # one stack
 ```
 
 The script imports Vault objects that already exist but are missing from Terraform state (the Kubernetes auth method, the
@@ -274,6 +278,17 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   kubectl port-forward -n minio svc/minio 9001:9001
   ```
 - **Credentials**: Synchronized from Vault (`secret/minio`) into `minio-secret` in namespace `minio` (`MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`).
+- **Buckets, users and policies** are managed by `terraform/minio-config` (module `terraform/modules/minio`):
+
+  | Bucket | Lifecycle | Service user | Vault secret | Kubernetes Secret |
+  |---|---|---|---|---|
+  | `poke-assets` | objects under `previews/` expire after 7 days | `poke-db-worker` | `secret/poke-db/minio` | `poke-db-minio-secret` (poke-db and previews) |
+  | `cluster-backups` | versioned; objects expire after 30 days, noncurrent versions after 7 | `backup-agent` | `secret/backup-agent/minio` | none yet |
+
+  Each user can read and write only its own bucket. A Vault secret holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `S3_ENDPOINT`, `S3_BUCKET` and `S3_REGION`. Vault is the source of each user's secret: Terraform writes a random value
+  there (write-only, never in state) and sets the MinIO user from it, so a recreated user always matches Vault. To rotate
+  both users: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`.
 
 ### Open WebUI (Local AI Interface)
 Open WebUI provides a ChatGPT-compatible web interface connected to the host Ollama runtime.
@@ -357,7 +372,8 @@ Long-lived AWS resources stay in Terraform; the disposable cluster is rebuilt by
    (KMS access key, TLS cert/key, optional seed values), then `ansible-vault encrypt` it.
 3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes and reinstalls k3s, installs Argo CD,
    creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, initializes Vault, and applies
-   `terraform/vault-config` (KV mount, policies, Kubernetes auth, baseline secrets) with `scripts/apply-vault-config.sh`.
+   `terraform/vault-config` (KV mount, policies, Kubernetes auth, baseline secrets) and `terraform/minio-config` (buckets,
+   service users) with `scripts/apply-terraform.sh`.
 4. Move the root token and recovery key from `.vault-keys.json` to a password manager.
 5. Confirm `kubectl get vaultstaticsecrets -A` shows every secret synced and all Applications are Synced/Healthy.
 
