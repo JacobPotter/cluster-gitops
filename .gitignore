@@ -13,3 +13,6 @@
 
 # Ansible secrets (keep encrypted with ansible-vault, never commit)
 ansible/inventory/group_vars/all/secrets.yml
+
+# Local agent task notes
+/.agents/
