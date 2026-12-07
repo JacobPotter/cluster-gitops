@@ -120,22 +120,22 @@ graph LR
 ```mermaid
 graph LR
   TF_MinIO[Terraform: aminueza/minio] -->|Provisions S3 Buckets| Buckets[Buckets: poke-assets, backups]
-  TF_MinIO -->|Creates IAM Users| Users[IAM Users: poke-db-worker, velero]
+  TF_MinIO -->|Creates IAM Users| Users[IAM Users: poke-db-worker, backup-agent]
   TF_MinIO -->|Attaches IAM Policies| Policies[Read/Write Bucket Policies]
   TF_MinIO -.->|Writes Access Keys| VaultKV[(Vault: secret/poke-db/minio)]
   VaultKV -->|VSO Sync| K8sSecret[K8s Secret: poke-db-minio-secret]
 ```
 
-- **Milestone 2.1: Declarative MinIO Bucket Provisioning**
+- **Milestone 2.1: Declarative MinIO Bucket Provisioning** ✅ (`terraform/modules/minio/buckets.tf`)
   - Deploy and configure the MinIO Terraform provider (`aminueza/minio` or AWS S3-compatible provider).
   - Declaratively provision application and platform buckets:
     - `poke-assets`: Dedicated blob storage for Pokémon sprites, high-res artwork, and generated assets.
     - `cluster-backups`: Persistent backup target for database snapshots and etcd/state replication.
   - Define bucket lifecycle policies (e.g., automated expiration for temporary preview assets, multi-version retention for backups).
-- **Milestone 2.2: MinIO IAM Policies & Service Users**
+- **Milestone 2.2: MinIO IAM Policies & Service Users** ✅ (`iam.tf`, `users.tf`)
   - Create granular IAM policies (`minio_iam_policy`) restricting application workloads to their designated bucket prefixes.
   - Create dedicated IAM service users (`minio_iam_user`) for PokeDB ingestion workers and backup agents, avoiding the use of the root superuser.
-- **Milestone 2.3: Automated S3 Credential Injection to Vault**
+- **Milestone 2.3: Automated S3 Credential Injection to Vault** ✅ (`vault_sync.tf`; synced to `poke-db-minio-secret` via `apps/poke-db/values.yaml`)
   - Write generated MinIO access keys and secret keys directly into Vault KV-v2 (`secret/data/poke-db/minio`) via Terraform.
   - Verify that the Vault Secrets Operator (`apps/poke-db/base/vault-secrets.yaml`) synchronizes `minio-secret` into application namespaces without manual intervention.
 
