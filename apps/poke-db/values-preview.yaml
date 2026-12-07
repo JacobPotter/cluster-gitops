@@ -5,4 +5,15 @@
 #   routes.hostPrefix: "pr-N."   -> pr-N.poke-db.pttr-dev-lab, pr-N.poke-db.webwizardssoftware.com
 #   assets.prefix: "previews/pr-N/" -> MinIO keys under previews/, expired after 7 days
 # Add preview-only overrides (smaller volumes, fewer replicas, ...) here.
-{}
+
+routes:
+  # Previews are served over plain HTTP: the gateway certificate covers only
+  # *.webwizardssoftware.com, and a wildcard matches one label, so
+  # pr-N.poke-db.webwizardssoftware.com has no valid certificate. Attaching the
+  # public host to the HTTP listener (route frontend-lan) lets it load without a
+  # certificate warning; HTTPS still works with one. Remove this once a
+  # certificate covers *.poke-db.webwizardssoftware.com.
+  lan:
+    hosts:
+      - poke-db.pttr-dev-lab
+      - poke-db.webwizardssoftware.com

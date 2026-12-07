@@ -3,7 +3,10 @@ gatewayClassName: eg
 tlsSecretName: webwizardssoftware-tls
 
 # Public hostnames redirected from HTTP to HTTPS (301).
+# poke-db previews (pr-N.poke-db.webwizardssoftware.com) are deliberately not
+# redirected: the certificate does not cover *.poke-db, so they are served over
+# HTTP (apps/poke-db/values-preview.yaml). Add "*.poke-db.webwizardssoftware.com"
+# back once a certificate covers it.
 httpsRedirectHosts:
   - argo.webwizardssoftware.com
   - poke-db.webwizardssoftware.com
-  - "*.poke-db.webwizardssoftware.com"
