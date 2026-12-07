@@ -6,10 +6,14 @@ k3s_node_ip: "{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}"
 
 # Written to /etc/rancher/k3s/config.yaml. Traefik and ServiceLB are disabled
 # so MetalLB + Envoy Gateway (managed by Argo CD) own ports 80/443.
+# gateway-api-crd is disabled because k3s otherwise installs standard-channel
+# Gateway API CRDs, which block the experimental-channel CRDs that
+# platform/envoy-gateway installs (its safe-upgrades admission policy denies them).
 k3s_config:
   disable:
     - traefik
     - servicelb
+    - gateway-api-crd
   tls-san:
     - "{{ k3s_node_ip }}"
   write-kubeconfig-mode: "0600"
