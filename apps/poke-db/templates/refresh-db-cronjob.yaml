@@ -1,4 +1,4 @@
-# Nightly PokeAPI -> Postgres ingestion.
+# Nightly PokeAPI -> Postgres ingestion, then asset mirroring into MinIO.
 # Trigger a one-off run (e.g. initial seed):
 #   kubectl create job --from=cronjob/refresh-db refresh-db-manual -n <namespace>
 apiVersion: batch/v1
@@ -35,3 +35,6 @@ spec:
                     name: api-config
                 - secretRef:
                     name: api-secret
+              # Assets (sprites, artwork, cries) are mirrored into MinIO; required.
+              env:
+                {{- include "poke-db.s3Env" (dict "root" $) | trim | nindent 16 }}

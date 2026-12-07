@@ -1,6 +1,8 @@
 # Seeds a fresh environment after each Argo CD sync. Skips when data already
 # exists (-if-empty), so routine syncs are cheap. Nightly refreshes are done by
-# the refresh-db CronJob.
+# the refresh-db CronJob. A seeded database whose assets were never mirrored
+# (e.g. restored from a dump) can be backfilled with a one-off Job running
+# /app/refresh-db -assets-only.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -38,3 +40,6 @@ spec:
                 name: api-config
             - secretRef:
                 name: api-secret
+          # Assets (sprites, artwork, cries) are mirrored into MinIO; required.
+          env:
+            {{- include "poke-db.s3Env" (dict "root" $) | trim | nindent 12 }}

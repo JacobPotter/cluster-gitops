@@ -28,6 +28,15 @@ postgres:
     POSTGRES_USER: postgres
   storageSize: 1Gi
 
+# Static assets in the shared MinIO bucket poke-assets (terraform/minio-config).
+assets:
+  # Kubernetes Secret synced from Vault secret/poke-db/minio (see vault.secrets).
+  secretName: poke-db-minio-secret
+  # Object key prefix. Empty in production; previews set previews/pr-<N>/
+  # (bootstrap/files/poke-db-previews.yaml), which the bucket's lifecycle rule
+  # expires after 7 days.
+  prefix: ""
+
 refreshDb:
   schedule: "0 0 * * *"
   timeZone: Etc/UTC
@@ -63,7 +72,10 @@ vault:
         - kind: Deployment
           name: postgres
     # MinIO service user poke-db-worker (terraform/minio-config): S3 access to
-    # poke-assets. Not consumed by a workload yet.
+    # poke-assets for the API and refresh-db. Must match assets.secretName.
     - name: poke-db-minio-secret
       path: poke-db/minio
       destination: poke-db-minio-secret
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: api
