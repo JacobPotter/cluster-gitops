@@ -36,6 +36,7 @@ env:
       secretKeyRef:
         name: api-secret
         key: DB_PASSWORD
+  {{- include "poke-db.s3Env" (dict "root" $ "optional" true) | trim | nindent 2 }}
 service:
   ports:
     - port: 8080

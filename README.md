@@ -290,6 +290,17 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   there (write-only, never in state) and sets the MinIO user from it, so a recreated user always matches Vault. To rotate
   both users: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`.
 
+  **poke-db consumption** (`apps/poke-db`, helper `poke-db.s3Env`): the API Deployment, `refresh-db` CronJob and
+  `refresh-db-seed` hook read `poke-db-minio-secret` and map `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` to the app's
+  `S3_ACCESS_KEY`/`S3_SECRET_KEY`. The API marks the Secret optional (it serves everything but `/api/v1/assets/*`
+  without it); the refresh jobs require it. Production writes keys at the bucket root; each preview sets
+  `assets.prefix: previews/pr-<N>/`, so the lifecycle rule above cleans up preview assets. To mirror assets for an
+  already-seeded database without a full refresh:
+  ```bash
+  kubectl create job --from=cronjob/refresh-db refresh-db-assets -n poke-db --dry-run=client -o yaml \
+    | yq '.spec.template.spec.containers[0].command = ["/app/refresh-db", "-assets-only"]' | kubectl apply -f -
+  ```
+
 ### Open WebUI (Local AI Interface)
 Open WebUI provides a ChatGPT-compatible web interface connected to the host Ollama runtime.
 
