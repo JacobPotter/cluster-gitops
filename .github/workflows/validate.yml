@@ -1,4 +1,4 @@
-name: Validate Helm Charts
+name: Validate Helm Charts and Ansible
 
 on:
   pull_request:
@@ -24,3 +24,16 @@ jobs:
         with:
           name: rendered-manifests
           path: rendered/
+
+  ansible:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check and lint the rebuild playbook
+        run: |
+          pipx run --spec ansible-core ansible-playbook rebuild.yml --syntax-check
+          pipx run ansible-lint rebuild.yml

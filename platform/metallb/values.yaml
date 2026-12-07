@@ -1,0 +1,9 @@
+# Addresses MetalLB may assign to LoadBalancer Services. The only LoadBalancer
+# Service is Envoy Gateway's, so a single address pins the Gateway IP that DNS
+# records and router port-forwards point at. Using the node IP requires k3s's
+# bundled ServiceLB and Traefik to be disabled (ansible/ handles that).
+addresses:
+  - 192.168.0.213/32
+
+# Values for the upstream metallb chart.
+metallb: {}

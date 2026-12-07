@@ -42,7 +42,9 @@ cluster-gitops/
 │   │   ├── files/health/*.lua               # Custom health checks, one per <group>_<Kind>
 │   │   ├── files/notifications.yaml         # Notification services, triggers, templates
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
-│   ├── gateway/                             # Envoy Gateway + public HTTP-to-HTTPS redirects
+│   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
+│   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
+│   ├── metallb/                             # Umbrella: MetalLB + L2 pool for the Gateway's LAN IP
 │   ├── minio/                               # MinIO S3 object storage
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
 │   └── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
@@ -51,8 +53,12 @@ cluster-gitops/
 │   ├── values.yaml                          # The list of Applications (path, namespace, sync wave, ...)
 │   ├── files/poke-db-previews.yaml          # ApplicationSet for PR previews
 │   └── templates/                           # Renders Applications, root app, ApplicationSet
+├── ansible/                                 # Day-0 cluster rebuild (k3s, Argo CD, bootstrap Secrets, Vault init)
+│   ├── rebuild.yml
+│   └── inventory/                           # Node, versions, k3s flags; secrets.yml (git-ignored, ansible-vault)
+├── terraform/vault-kms/                     # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 ├── scripts/
-│   ├── init-vault.sh                        # Vault initialization, policy, and seed script
+│   ├── init-vault.sh                        # Vault init (KMS-aware), auth, policies, roles, secret seeding
 │   └── validate-charts.sh                   # Build, lint, and render every chart
 └── README.md
 ```
@@ -112,22 +118,24 @@ graph TD
 
 ### Bootstrap & Initialization Runbook
 
-To initialize Vault on a fresh cluster, unseal the instance, enable the KV-v2 engine and Kubernetes auth, write ACL policies, configure auth roles, and seed baseline credentials:
+`ansible/rebuild.yml` runs this as part of a rebuild. To run it by hand against a running `vault-0`:
 
 ```bash
-# Execute the automated bootstrap script
-./scripts/init-vault.sh
+# Seed values are read from the environment (placeholders when unset); never pass them as arguments
+POKE_DB_PASSWORD=... MINIO_ROOT_PASSWORD=... ./scripts/init-vault.sh
 ```
 
 The script will:
-- Initialize the Vault storage backend (1 share, threshold 1 for homelab/development).
-- Save generated unseal keys and root token securely to `.vault-keys.json` (gitignored).
-- Unseal the Vault instance.
+- Initialize Vault (1 key share, threshold 1 for homelab/development). With AWS KMS auto-unseal it issues **recovery keys**
+  and Vault unseals itself; with Shamir sealing it issues unseal keys and unseals the instance.
+- Save the root token and keys to `.vault-keys.json` (gitignored). Move them to a password manager.
 - Enable the KV-v2 secrets engine at path `secret/`.
 - Enable and configure the Kubernetes auth method using the in-cluster API server.
 - Write ACL policies: `poke-db-policy`, `minio-policy`, and `argocd-policy`.
 - Bind Kubernetes auth roles for ServiceAccounts across `poke-db`, ephemeral preview namespaces (`poke-db-pr-*`), `minio`, and `argocd`.
-- Populate baseline secret key-values for `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`, and `secret/argocd/notifications`.
+- Seed `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`, and `secret/argocd/notifications` from environment
+  variables (`POKE_DB_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
+  `GITHUB_APP_PRIVATE_KEY`). Existing secrets are never overwritten unless `VAULT_RESEED=true`, so re-runs are safe.
 
 ### Secret Management & Rotation Runbook
 
@@ -184,10 +192,11 @@ kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret minio \
 Argo CD notifications uses GitHub App credentials to comment and post commit statuses.
 
 ```bash
-kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret argocd/notifications \
+# Key names must match the $-references in platform/argocd/files/notifications.yaml
+kubectl exec -i -n vault vault-0 -- vault kv put -mount=secret argocd/notifications \
   github-app-id="<github-app-id>" \
   github-installation-id="<github-installation-id>" \
-  github-private-key=@/path/to/private-key.pem
+  github-privateKey=- < /path/to/private-key.pem
 ```
 
 ---
@@ -221,15 +230,15 @@ kubectl rollout status deployment/api -n poke-db
 
 #### 4. Handling Vault Pod Restarts (Unsealing)
 
-If the `vault-0` pod restarts, Vault starts in a **sealed** state. Existing in-cluster Kubernetes Secrets remain intact, so workloads experience zero downtime. To unseal Vault:
+Vault auto-unseals with AWS KMS (`platform/vault/values.yaml`), so a `vault-0` restart needs no action as long as the
+`vault-kms-credentials` Secret is valid and the KMS key is enabled. If it stays sealed, check the pod logs for KMS errors:
 
 ```bash
-# Automated unseal using init script
-./scripts/init-vault.sh
-
-# Or manual unseal using stored unseal key
-kubectl exec -it -n vault vault-0 -- vault operator unseal "<unseal-key-from-json>"
+kubectl exec -n vault vault-0 -- vault status     # Seal Type awskms, Sealed false
+kubectl logs -n vault vault-0 | grep -i -E 'seal|kms'
 ```
+
+Recovery keys (in your password manager) authorize recovery operations but **cannot** unseal Vault without KMS.
 
 ---
 
@@ -301,6 +310,8 @@ kubectl apply -f bootstrap/root-app.yaml
 
 | Application | Chart | Namespace | Sync wave |
 |---|---|---|---|
+| `metallb` | `platform/metallb` | `metallb-system` | -4 |
+| `envoy-gateway` (server-side apply) | `platform/envoy-gateway` | `envoy-gateway-system` | -3 |
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
@@ -318,14 +329,15 @@ To add a component: create a chart (depend on `charts/common` via `file://../../
 
 ### Fresh Cluster Rebuild Runbook
 
-1. Back up anything worth keeping first: the Open WebUI PVC (chat history) and MinIO data. Postgres is re-seeded
-   automatically by the `refresh-db-seed` PostSync hook.
-2. Install Argo CD (out of band, as before) and create the prerequisites that are not in Git:
-   the `vault-kms-credentials` Secret in `vault` (see `docs/vault-kms-migration.md`) and the
-   `webwizardssoftware-tls` Secret in `default`.
-3. `kubectl apply -f bootstrap/root-app.yaml` and sync `root-bootstrap`.
-4. Sync the `vault` Application by hand (it is not auto-synced), then run `./scripts/init-vault.sh` to initialize Vault,
-   configure Kubernetes auth, policies, and roles, and seed secrets. AWS KMS handles unsealing.
+Long-lived AWS resources stay in Terraform; the disposable cluster is rebuilt by Ansible (details in
+[`ansible/README.md`](ansible/README.md)):
+
+1. One time: `terraform -chdir=terraform/vault-kms apply` (KMS key, alias, IAM policy).
+2. Create the encrypted secrets file: `ansible/inventory/group_vars/all/secrets.yml` from `secrets.example.yml`
+   (KMS access key, TLS cert/key, optional seed values), then `ansible-vault encrypt` it.
+3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes and reinstalls k3s, installs Argo CD,
+   creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, and runs `scripts/init-vault.sh`.
+4. Move the root token and recovery key from `.vault-keys.json` to a password manager.
 5. Confirm `kubectl get vaultstaticsecrets -A` shows every secret synced and all Applications are Synced/Healthy.
 
 ### 2. Custom ArgoCD Health Checks for Vault Secrets Operator

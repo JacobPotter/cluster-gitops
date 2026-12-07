@@ -23,12 +23,12 @@ The platform is designed to operate seamlessly across two distinct compute profi
 | Infrastructure Dimension | Current Baremetal Profile (`potter-dev-lab`) | Future AWS Cloud Target Profile |
 | :--- | :--- | :--- |
 | **Compute & Control Plane** | Dedicated baremetal host (`Intel Core i7-8700K`, 6C/12T, 32GB RAM, GTX 1070 GPU) running k3s / Talos Linux | AWS Managed EKS Control Plane + Auto-Scaling Node Groups (`m6i.xlarge` / `g4dn.xlarge` for GPU inference) |
-| **Networking & Ingress** | MetalLB Layer 2 VIP + Envoy Gateway (`platform/gateway/gateway.yaml`) handling `:80` / `:443` | AWS VPC (Public/Private Subnets across 3 AZs, NAT Gateways) + AWS Network Load Balancer (NLB) |
+| **Networking & Ingress** | MetalLB Layer 2 VIP (`platform/metallb`) + Envoy Gateway (`platform/envoy-gateway`, `platform/gateway`) handling `:80` / `:443` | AWS VPC (Public/Private Subnets across 3 AZs, NAT Gateways) + AWS Network Load Balancer (NLB) |
 | **External DNS** | IONOS DNS API managing A and CNAME records for `*.webwizardssoftware.com` | Amazon Route53 Hosted Zones + Latency/Failover Routing policies |
 | **Object Storage** | In-cluster MinIO S3 (`platform/minio/`) with persistent local disk volumes | Amazon S3 with cross-region replication, S3 versioning, and lifecycle tiering |
 | **Persistent Storage (Block)**| Kubernetes `local-path` provisioner / OpenEBS backed by high-speed NVMe storage | Amazon EBS CSI Driver (`gp3` high-IOPS storage classes) |
-| **Secret Management Engine** | HashiCorp Vault CE (`bootstrap/vault.yaml`) with file/raft storage backend and KMS auto-unseal | HashiCorp Vault CE / HCP Vault with AWS KMS Auto-Unseal + AWS IAM Roles for Service Accounts (IRSA) |
-| **Secret Synchronization** | Vault Secrets Operator (`bootstrap/vault-secrets-operator.yaml`) syncing to native Kubernetes Secrets | Vault Secrets Operator (VSO) or AWS Secrets Manager CSI Driver |
+| **Secret Management Engine** | HashiCorp Vault CE (`platform/vault` umbrella chart) with file/raft storage backend and KMS auto-unseal | HashiCorp Vault CE / HCP Vault with AWS KMS Auto-Unseal + AWS IAM Roles for Service Accounts (IRSA) |
+| **Secret Synchronization** | Vault Secrets Operator (`platform/vault-secrets-operator`) syncing to native Kubernetes Secrets | Vault Secrets Operator (VSO) or AWS Secrets Manager CSI Driver |
 | **CI/CD & Delivery** | GitHub Actions (`JacobPotter/poke-db`) triggering `repository_dispatch` to Argo CD | GitHub Actions with AWS OIDC authentication & cross-repo GitOps promotion |
 
 ---
@@ -38,8 +38,8 @@ The platform is designed to operate seamlessly across two distinct compute profi
 ```mermaid
 graph TD
   subgraph Layer0_1 ["Layer 0 & 1: Terraform / OpenTofu IaC Orchestration"]
-    TF_Compute["Compute Module<br/>(Baremetal / AWS EKS Abstraction)"]
-    TF_Bootstrap["Base Helm Bootstrap<br/>(Argo CD, Gateway CRDs, CNI/CSI)"]
+    TF_Compute["Compute Module<br/>(AWS EKS, future)"]
+    ANS_Bootstrap["Ansible Day-0 Rebuild<br/>(k3s, Argo CD, bootstrap Secrets, Vault init)"]
     TF_DNS["IONOS DNS Provider<br/>(A / CNAME Records & ACME Tokens)"]
     TF_Vault["Vault Provider<br/>(Policies, Roles, Auth Mounts, Initial Secrets)"]
     TF_MinIO["MinIO / S3 Provider<br/>(Buckets, IAM Users, Access Keys)"]
@@ -60,8 +60,7 @@ graph TD
     AppPods["Application Workloads<br/>(PokeDB API, Postgres, Open WebUI)"]
   end
 
-  TF_Compute --> TF_Bootstrap
-  TF_Bootstrap -->|Applies Root Manifest| RootApp
+  ANS_Bootstrap -->|Applies Root Manifest| RootApp
   TF_DNS -->|Resolves *.webwizardssoftware.com| EnvoyGW
   TF_GH -.->|Dispatches PR Previews & Promotions| RootApp
   TF_Vault -->|Configures Policies & Auth Backends| VaultApp
@@ -98,7 +97,7 @@ graph LR
 
 - **Milestone 1.1: Terraform Vault Provider & KMS Auto-Unseal**
   - Configure the `hashicorp/vault` provider to authenticate against in-cluster Vault (`https://vault.vault.svc.cluster.local:8200` or port-forwarded gateway).
-  - Configure Cloud KMS (or Transit Auto-Unseal) in `bootstrap/vault.yaml` values to eliminate manual unseal interventions upon pod restarts.
+  - Configure Cloud KMS (or Transit Auto-Unseal) in `platform/vault/values.yaml` to eliminate manual unseal interventions upon pod restarts.
 - **Milestone 1.2: HCL Access Policies & Kubernetes Auth Engine**
   - Declaratively create HCL policies via `vault_policy` resources matching production security boundaries:
     - `poke-db-policy`: Read access on `secret/data/poke-db/*` (Postgres passwords, MinIO access keys, API secrets).
@@ -166,36 +165,31 @@ graph TD
 - **Milestone 3.3: ACME DNS-01 Challenge Credentials & Ingress TLS Automation**
   - Store IONOS DNS API credentials into HashiCorp Vault (`secret/data/cert-manager/ionos`).
   - Configure `cert-manager` with an ACME `ClusterIssuer` utilizing the IONOS DNS-01 webhook solver.
-  - Automate the issuance and renewal of `webwizardssoftware-tls` referenced in `platform/gateway/gateway.yaml` without opening port 80 HTTP-01 challenge ingress.
+  - Automate the issuance and renewal of `webwizardssoftware-tls` referenced in `platform/gateway/values.yaml` without opening port 80 HTTP-01 challenge ingress.
 
 ---
 
-### Phase 4: Base Cluster Bootstrap & Root App-of-Apps Handoff
+### Phase 4: Base Cluster Bootstrap & Root App-of-Apps Handoff (Ansible) — implemented
 
-**Objective**: Provide a single-command Day-0 cluster bootstrap that installs core Kubernetes networking, storage drivers, Gateway API CRDs, base Argo CD, and triggers the Root App-of-Apps GitOps reconciliation.
+**Objective**: Provide a single-command Day-0 cluster rebuild that installs k3s, base Argo CD, and the Secrets that cannot live in Git, then triggers the Root App-of-Apps GitOps reconciliation.
+
+**Tooling decision**: Terraform keeps long-lived resources that outlive the cluster (AWS KMS/IAM in `terraform/vault-kms`, DNS in Phase 3). The disposable cluster is rebuilt by **Ansible** (`ansible/rebuild.yml`): installing k3s is host-level work over SSH that Terraform handles poorly, and Terraform state for in-cluster resources (Argo CD release, bootstrap Secrets, Vault config) goes stale on every wipe. Networking components (MetalLB, Envoy Gateway + Gateway API CRDs) are Argo CD Applications in `bootstrap/values.yaml`, so they are not part of Day-0 at all.
 
 ```mermaid
 graph TD
-  TF_Compute[Terraform Compute Module] --> K8sNodes[k3s / Talos Baremetal Nodes]
-  K8sNodes --> TF_Helm[Terraform Helm Provider]
-  TF_Helm --> CNI_CSI[Cilium CNI & local-path CSI]
-  TF_Helm --> GatewayCRD[Gateway API CRDs & Envoy Operator]
-  TF_Helm --> ArgoCD[Argo CD Base Helm Chart]
-  ArgoCD -->|Applies Manifest| RootApp[bootstrap/root-app.yaml]
-  RootApp -->|GitOps Reconciliation| FullPlatform[Platform, Vault, MinIO & Apps]
+  TF[Terraform: terraform/vault-kms] -->|KMS key & IAM policy, long-lived| AWS[(AWS KMS)]
+  ANS[Ansible: ansible/rebuild.yml] -->|SSH: uninstall/install k3s| K8sNode[k3s node potter-dev-lab]
+  ANS -->|kubectl: install| ArgoCD[Argo CD]
+  ANS -->|kubectl: create| Secrets[vault-kms-credentials & TLS Secret]
+  ANS -->|Applies & syncs| RootApp[bootstrap/root-app.yaml]
+  RootApp -->|Waves -4..-3| Net[MetalLB & Envoy Gateway + Gateway API CRDs]
+  RootApp -->|Waves -2..1| FullPlatform[VSO, Vault, Platform, MinIO & Apps]
+  ANS -->|scripts/init-vault.sh| Vault[Vault init with KMS recovery keys, auth, policies, seeds]
 ```
 
-- **Milestone 4.1: Decoupled Compute Module (`modules/compute/baremetal`)**
-  - Define declarative compute provisioning for baremetal nodes (`potter-dev-lab`) with Talos Linux / k3s installation profiles.
-  - Output standardized Kubernetes endpoint, cluster CA, and administrative client configurations.
-- **Milestone 4.2: Foundation Networking, Gateway API CRDs, and Storage Class**
-  - Deploy base networking components (CNI, MetalLB Layer 2 IPAddressPools) via Terraform.
-  - Pre-install standard Kubernetes Gateway API CRDs (`gateway.networking.k8s.io`) and Envoy Gateway Operator prerequisites.
-  - Configure default high-speed local NVMe storage classes (`local-path`).
-- **Milestone 4.3: Base Argo CD Helm Release & Deterministic Root App Application**
-  - Deploy the base `argo-cd` Helm release into the `argocd` namespace.
-  - Apply `bootstrap/root-app.yaml` upon Argo CD CRD readiness.
-  - Verify deterministic handoff: Argo CD immediately reconciles the `bootstrap/` Helm chart, launching the `platform/` charts, `vault`, `minio`, and application workloads.
+- **Milestone 4.1: Node provisioning** — `k3s` play: uninstall any existing k3s, write `/etc/rancher/k3s/config.yaml` (Traefik and ServiceLB disabled), install a pinned `k3s_version`, export the admin kubeconfig.
+- **Milestone 4.2: Foundation networking via GitOps** — MetalLB L2 pool (`platform/metallb`) and Envoy Gateway with the `eg` GatewayClass (`platform/envoy-gateway`) are early-wave Argo CD Applications; storage uses the k3s `local-path` provisioner.
+- **Milestone 4.3: Base Argo CD & deterministic handoff** — `cluster` play: install pinned Argo CD manifests, create the KMS and TLS Secrets from an Ansible Vault file, apply and sync `bootstrap/root-app.yaml`, sync `vault`, and run `scripts/init-vault.sh`.
 
 ---
 
@@ -262,7 +256,7 @@ graph TD
   - Provision native Amazon S3 buckets matching the MinIO interface (`poke-assets`, `cluster-backups`), utilizing IAM Roles for Service Accounts (IRSA).
   - Configure Amazon Route53 hosted zones and alias records pointing to AWS Network Load Balancers.
 - **Milestone 6.3: AWS KMS Auto-Unseal & IAM Roles for Service Accounts (IRSA)**
-  - Provision AWS KMS customer-managed keys (CMK) and configure Vault KMS auto-unseal in `bootstrap/vault.yaml`.
+  - Provision AWS KMS customer-managed keys (CMK) and configure Vault KMS auto-unseal in `platform/vault/values.yaml`.
   - Replace Kubernetes node-level credentials with fine-grained AWS IRSA for VSO and application pods.
 
 ---
@@ -274,7 +268,7 @@ graph TD
 | **1** | **Phase 1: Declarative Vault Engine** | `hashicorp/vault`, Vault KV-v2, HCL | Declarative secret engines, RBAC policy-as-code, KMS auto-unseal | Eliminates `init-vault.sh`, prevents pod restart outages, secures credential distribution. |
 | **2** | **Phase 2: MinIO S3 Automation** | `aminueza/minio`, S3 IAM, Vault KV | S3 infrastructure-as-code, automated credential pipelines, IAM least-privilege | Zero-touch S3 bucket and IAM user provisioning; automatic secret sync to VSO. |
 | **3** | **Phase 3: IONOS DNS & Ingress TLS** | IONOS DNS API, cert-manager, ACME | Public DNS automation, DNS-01 challenge orchestration, wildcard TLS | Eliminates manual DNS record edits; fully automated wildcard TLS for `*.webwizardssoftware.com`. |
-| **4** | **Phase 4: Cluster Bootstrap & Handoff** | `hashicorp/kubernetes`, `helm`, Argo CD | Day-0 infrastructure orchestration, deterministic GitOps handoff | Rebuilds entire cluster and platform from zero with a single `terraform apply`. |
+| **4** | **Phase 4: Cluster Bootstrap & Handoff** | Ansible, k3s, Argo CD | Day-0 infrastructure orchestration, deterministic GitOps handoff | Rebuilds entire cluster and platform from zero with a single `terraform apply`. |
 | **5** | **Phase 5: GitHub CI/CD Plumbing** | `integrations/github`, Actions, Webhooks | Multi-repo CI/CD automation, declarative permissions & secrets | Eliminates manual GitHub token setup; synchronizes promotion workflows and notifications. |
 | **6** | **Phase 6: Future AWS Portability** | AWS EKS, VPC, Route53, KMS, IRSA | Cloud portability, swappable compute modules, cloud-native storage | Enables instantaneous deployment to AWS with identical Layer 2 GitOps manifests. |
 
@@ -383,6 +377,7 @@ gantt
 ### 8.3 Work Breakdown & References
 
 - **GitOps Delivery Specifications**: [`bootstrap/root-app.yaml`](../bootstrap/root-app.yaml) & [`bootstrap/values.yaml`](../bootstrap/values.yaml)
-- **Platform Ingress & Gateway**: [`platform/gateway/gateway.yaml`](../platform/gateway/gateway.yaml)
-- **Vault In-Cluster Deployment**: [`bootstrap/vault.yaml`](../bootstrap/vault.yaml) & [`bootstrap/vault-secrets-operator.yaml`](../bootstrap/vault-secrets-operator.yaml)
+- **Platform Ingress & Gateway**: [`platform/gateway/`](../platform/gateway/), [`platform/envoy-gateway/`](../platform/envoy-gateway/), [`platform/metallb/`](../platform/metallb/)
+- **Vault In-Cluster Deployment**: [`platform/vault/`](../platform/vault/) & [`platform/vault-secrets-operator/`](../platform/vault-secrets-operator/)
+- **Day-0 Rebuild Automation**: [`ansible/rebuild.yml`](../ansible/rebuild.yml)
 - **Distributed Systems Architecture**: [`docs/distributed-systems-roadmap.md`](distributed-systems-roadmap.md)

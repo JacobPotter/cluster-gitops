@@ -8,7 +8,19 @@ targetRevision: main
 #   syncWave:      creation order on a fresh cluster (CRD providers first)
 #   autoSync:      automated sync with prune + selfHeal (default true)
 #   notifications: subscribe to GitHub commit-status notifications
+#   serverSideApply: use server-side apply (needed for very large CRDs)
 applications:
+  - name: metallb
+    path: platform/metallb
+    namespace: metallb-system
+    syncWave: -4
+
+  - name: envoy-gateway
+    path: platform/envoy-gateway
+    namespace: envoy-gateway-system
+    syncWave: -3
+    serverSideApply: true   # Gateway API CRDs exceed the client-side apply annotation limit.
+
   - name: vault-secrets-operator
     path: platform/vault-secrets-operator
     namespace: vault

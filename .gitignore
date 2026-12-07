@@ -10,3 +10,6 @@
 
 # Helm dependency archives (Argo CD runs `helm dependency build`)
 **/charts/*.tgz
+
+# Ansible secrets (keep encrypted with ansible-vault, never commit)
+ansible/inventory/group_vars/all/secrets.yml

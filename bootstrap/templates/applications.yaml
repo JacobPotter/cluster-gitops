@@ -38,6 +38,9 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - SkipDryRunOnMissingResource=true
+      {{- if $app.serverSideApply }}
+      - ServerSideApply=true
+      {{- end }}
     retry:
       {{- toYaml $.Values.retry | nindent 6 }}
 {{- end }}
