@@ -9,6 +9,20 @@ out="${1:-}"
 [ -n "$out" ] && mkdir -p "$out"
 status=0
 
+# `helm dependency build` only resolves repositories registered with `helm repo add`.
+# Register every remote dependency repository referenced by any chart, using an
+# isolated repo list so local runs don't modify the user's Helm configuration.
+# file:// (charts/common) and oci:// dependencies need no registration.
+HELM_REPOSITORY_CONFIG="$(mktemp -d)/repositories.yaml"
+export HELM_REPOSITORY_CONFIG
+find "$root" -name Chart.yaml -not -path '*/.git/*' -exec grep -hE '^[[:space:]]*repository:[[:space:]]*["'\'']?https?://' {} + \
+  | sed -E 's/^[[:space:]]*repository:[[:space:]]*//; s/["'\'']//g' | sort -u \
+  | while read -r url; do
+      repo_name="$(echo "$url" | sed -E 's#^https?://##; s#[^A-Za-z0-9]+#-#g; s#-+$##')"
+      echo "==> helm repo add $repo_name $url"
+      helm repo add "$repo_name" "$url" --force-update >/dev/null
+    done
+
 while IFS= read -r chart_file; do
   dir="$(dirname "$chart_file")"
   rel="${dir#"$root"/}"
