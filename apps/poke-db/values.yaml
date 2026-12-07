@@ -62,3 +62,8 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: postgres
+    # MinIO service user poke-db-worker (terraform/minio-config): S3 access to
+    # poke-assets. Not consumed by a workload yet.
+    - name: poke-db-minio-secret
+      path: poke-db/minio
+      destination: poke-db-minio-secret

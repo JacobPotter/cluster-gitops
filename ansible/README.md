@@ -8,10 +8,11 @@ apps) is reconciled from Git by `bootstrap/`.
 |---|---|---|
 | Preflight | this machine | Checks secrets and tools; asks you to type the host name before wiping |
 | Install k3s (`k3s` tag) | `k3s_server` over SSH | **Uninstalls k3s (destroys all cluster data)**, writes `/etc/rancher/k3s/config.yaml`, installs `k3s_version`, fetches the kubeconfig to `~/.kube/cluster-gitops.yaml` |
-| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials` and the TLS Secret, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, initializes Vault (`vault operator init`, keys to `.vault-keys.json`), runs `scripts/apply-vault-config.sh` (Terraform: KV mount, policies, Kubernetes auth, baseline secrets) |
+| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials` and the TLS Secret, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, initializes Vault (`vault operator init`, keys to `.vault-keys.json`), runs `scripts/apply-terraform.sh` (Terraform: `vault-config`, then `minio-config` once MinIO is up) |
 
 Long-lived AWS resources (KMS key, IAM policy) stay in Terraform: `terraform/vault-kms`.
-Vault's configuration and baseline secrets are Terraform too (`terraform/vault-config`); the playbook applies them.
+Vault's configuration and baseline secrets (`terraform/vault-config`) and MinIO's buckets and service users
+(`terraform/minio-config`) are Terraform too; the playbook applies them.
 
 ## Prerequisites (this machine)
 

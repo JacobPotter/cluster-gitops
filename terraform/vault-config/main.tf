@@ -1,6 +1,6 @@
 # Vault's in-cluster configuration: KV mount, ACL policies, Kubernetes auth,
 # and seed-once baseline secrets.
-# Apply with scripts/apply-vault-config.sh (ansible/rebuild.yml does this).
+# Apply with scripts/apply-terraform.sh (ansible/rebuild.yml does this).
 module "vault" {
   source = "../modules/vault"
 
