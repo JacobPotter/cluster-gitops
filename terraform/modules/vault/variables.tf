@@ -9,3 +9,60 @@ variable "kubernetes_auth_path" {
   type        = string
   default     = "kubernetes"
 }
+
+# Seed values for baseline secrets, used only when a secret is first created.
+# Ephemeral: never stored in state or plan files.
+
+variable "poke_db_password" {
+  description = "Initial poke-db Postgres password (poke-db/api and poke-db/postgres). Random when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "minio_root_user" {
+  description = "Initial MinIO root user. \"minio-admin\" when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "minio_root_password" {
+  description = "Initial MinIO root password. Random when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "github_app_id" {
+  description = "GitHub App ID for Argo CD notifications. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "github_app_installation_id" {
+  description = "GitHub App installation ID for Argo CD notifications. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "github_app_private_key" {
+  description = "GitHub App private key (PEM) for Argo CD notifications. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}

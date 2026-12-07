@@ -7,8 +7,8 @@ applying Terraform or restarting Vault.
 > **Fresh rebuild:** the Vault chart (`platform/vault`) now ships with the
 > `awskms` seal enabled by default. On a freshly rebuilt cluster there is no
 > Shamir data to migrate: provision the KMS key, create the
-> `vault-kms-credentials` Secret, sync the `vault` Application, and run
-> `scripts/init-vault.sh` (which initializes with recovery keys). `ansible/rebuild.yml`
+> `vault-kms-credentials` Secret, sync the `vault` Application, initialize
+> Vault with recovery keys, and apply `terraform/vault-config`. `ansible/rebuild.yml`
 > performs all of these steps. The seal
 > migration sections below apply only to an existing Shamir-sealed Vault
 > whose data must be preserved.

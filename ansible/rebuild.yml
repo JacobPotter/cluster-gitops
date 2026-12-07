@@ -31,6 +31,23 @@
       loop: [kubectl, jq, curl, terraform]
       changed_when: false
 
+    - name: Read the Terraform version
+      tags: [always]
+      ansible.builtin.command: terraform version -json
+      register: terraform_version
+      changed_when: false
+
+    # Ephemeral values and write-only attributes keep Vault secrets out of state.
+    - name: Check Terraform is 1.11 or newer
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - (terraform_version.stdout | from_json).terraform_version is version('1.11.0', '>=')
+        fail_msg: >-
+          Terraform {{ (terraform_version.stdout | from_json).terraform_version }} is too old;
+          1.11+ is required. Install it with: brew install hashicorp/tap/terraform
+        quiet: true
+
     - name: Confirm the wipe
       tags: [k3s]
       when: not (confirm_wipe | default(false) | bool)
@@ -293,31 +310,90 @@
           kubectl -n vault describe pod vault-0
       when: vault_pod.stdout != 'Running'
 
-    - name: Initialize and configure Vault
-      ansible.builtin.command: "{{ repo_root }}/scripts/init-vault.sh --keys-file {{ vault_keys_file }}"
-      args:
-        chdir: "{{ repo_root }}"
-      environment:
-        VAULT_ADDR: ""   # force the kubectl exec path
-        POKE_DB_PASSWORD: "{{ poke_db_password | default('') }}"
-        MINIO_ROOT_USER: "{{ minio_root_user | default('') }}"
-        MINIO_ROOT_PASSWORD: "{{ minio_root_password | default('') }}"
-        GITHUB_APP_ID: "{{ github_app_id | default('') }}"
-        GITHUB_APP_INSTALLATION_ID: "{{ github_app_installation_id | default('') }}"
-        GITHUB_APP_PRIVATE_KEY: "{{ github_app_private_key | default('') }}"
-      register: vault_init
-      changed_when: "'Initializing Vault' in vault_init.stdout or 'Seeding' in vault_init.stdout"
+    # Vault answers `vault status` with rc 0 (unsealed) or 2 (sealed); rc 1
+    # means it is not serving yet.
+    - name: Wait for the Vault API
+      ansible.builtin.command: kubectl -n vault exec vault-0 -- vault status -format=json
+      register: vault_status_raw
+      until: vault_status_raw.rc in [0, 2]
+      retries: 30
+      delay: 5
+      changed_when: false
+      failed_when: vault_status_raw.rc not in [0, 2]
 
-    - name: Vault output
-      ansible.builtin.debug:
-        var: vault_init.stdout_lines
+    - name: Parse Vault status
+      ansible.builtin.set_fact:
+        vault_status: "{{ vault_status_raw.stdout | from_json }}"
 
-    # Policies and Kubernetes auth live in terraform/vault-config; VSO cannot
-    # authenticate until this has run.
-    - name: Apply Vault policies and Kubernetes auth (Terraform)
+    # Auto-unseal (AWS KMS) issues recovery keys; Shamir issues unseal keys.
+    - name: Initialize Vault
+      when: not vault_status.initialized
+      block:
+        - name: Run vault operator init
+          ansible.builtin.command:
+            argv: "{{ ['kubectl', '-n', 'vault', 'exec', 'vault-0', '--', 'vault', 'operator', 'init', '-format=json']
+              + (['-key-shares=1', '-key-threshold=1'] if vault_status.type == 'shamir'
+              else ['-recovery-shares=1', '-recovery-threshold=1']) }}"
+          register: vault_init
+          changed_when: true
+          no_log: true
+
+        - name: Save the root token and keys
+          ansible.builtin.copy:
+            content: "{{ vault_init.stdout }}"
+            dest: "{{ vault_keys_file }}"
+            mode: "0600"
+          no_log: true
+
+    - name: Unseal Vault (Shamir)
+      when: vault_status.type == 'shamir' and vault_status.sealed
+      block:
+        - name: Read the unseal key
+          ansible.builtin.slurp:
+            src: "{{ vault_keys_file }}"
+          register: vault_keys
+          no_log: true
+
+        - name: Run vault operator unseal
+          ansible.builtin.command:
+            argv: [kubectl, -n, vault, exec, vault-0, --, vault, operator, unseal,
+                   "{{ (vault_keys.content | b64decode | from_json).unseal_keys_b64[0] }}"]
+          changed_when: true
+          no_log: true
+
+    - name: Wait for Vault to be unsealed
+      ansible.builtin.command: kubectl -n vault exec vault-0 -- vault status -format=json
+      register: vault_unsealed
+      until: vault_unsealed.rc == 0   # rc 0 means unsealed
+      retries: 30
+      delay: 5
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if Vault is still sealed
+      ansible.builtin.fail:
+        msg: >-
+          Vault is still sealed. For AWS KMS, check the access key and IAM policy:
+          kubectl -n vault logs vault-0 | grep -i kms
+      when: vault_unsealed.rc != 0
+
+    # terraform/vault-config owns the KV mount, policies, Kubernetes auth and
+    # the baseline secrets; VSO cannot authenticate until this has run. Seed
+    # values from secrets.yml are passed only when set: otherwise Terraform
+    # generates random passwords (placeholders for the GitHub App).
+    - name: Apply Vault configuration (Terraform)
       ansible.builtin.command: "{{ repo_root }}/scripts/apply-vault-config.sh --keys-file {{ vault_keys_file }} --auto-approve"
       args:
         chdir: "{{ repo_root }}"
+      environment: "{{ vault_seed_env | dict2items | selectattr('value') | items2dict }}"
+      vars:
+        vault_seed_env:
+          TF_VAR_poke_db_password: "{{ poke_db_password | default('') }}"
+          TF_VAR_minio_root_user: "{{ minio_root_user | default('') }}"
+          TF_VAR_minio_root_password: "{{ minio_root_password | default('') }}"
+          TF_VAR_github_app_id: "{{ github_app_id | default('') }}"
+          TF_VAR_github_app_installation_id: "{{ github_app_installation_id | default('') }}"
+          TF_VAR_github_app_private_key: "{{ github_app_private_key | default('') }}"
       register: vault_config
       changed_when: "'Resources: 0 added, 0 changed, 0 destroyed' not in vault_config.stdout"
 

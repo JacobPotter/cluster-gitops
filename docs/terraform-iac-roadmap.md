@@ -107,7 +107,7 @@ graph LR
     - `poke-db-sa` in `poke-db` and `poke-db-pr-*` namespaces.
     - `minio-sa` in `minio` namespace.
     - `argocd-notifications-controller` in `argocd` namespace.
-- **Milestone 1.3: Baseline Secret Seeding & Script Deprecation**
+- **Milestone 1.3: Baseline Secret Seeding & Script Deprecation** ✅ (`terraform/modules/vault/secrets.tf`; Vault init moved into `ansible/rebuild.yml`)
   - Manage high-entropy baseline secrets directly via `vault_kv_secret_v2` for Postgres master credentials, MinIO root credentials, and notification secrets.
   - Formally deprecate and retire `scripts/init-vault.sh` in favor of `terraform apply`.
 
@@ -184,12 +184,13 @@ graph TD
   ANS -->|Applies & syncs| RootApp[bootstrap/root-app.yaml]
   RootApp -->|Waves -4..-3| Net[MetalLB & Envoy Gateway + Gateway API CRDs]
   RootApp -->|Waves -2..1| FullPlatform[VSO, Vault, Platform, MinIO & Apps]
-  ANS -->|scripts/init-vault.sh| Vault[Vault init with KMS recovery keys, auth, policies, seeds]
+  ANS -->|vault operator init| Vault[Vault init with KMS recovery keys]
+  ANS -->|terraform apply| VaultCfg[terraform/vault-config: mount, auth, policies, seeds]
 ```
 
 - **Milestone 4.1: Node provisioning** — `k3s` play: uninstall any existing k3s, write `/etc/rancher/k3s/config.yaml` (Traefik and ServiceLB disabled), install a pinned `k3s_version`, export the admin kubeconfig.
 - **Milestone 4.2: Foundation networking via GitOps** — MetalLB L2 pool (`platform/metallb`) and Envoy Gateway with the `eg` GatewayClass (`platform/envoy-gateway`) are early-wave Argo CD Applications; storage uses the k3s `local-path` provisioner.
-- **Milestone 4.3: Base Argo CD & deterministic handoff** — `cluster` play: install pinned Argo CD manifests, create the KMS and TLS Secrets from an Ansible Vault file, apply and sync `bootstrap/root-app.yaml`, sync `vault`, and run `scripts/init-vault.sh`.
+- **Milestone 4.3: Base Argo CD & deterministic handoff** — `cluster` play: install pinned Argo CD manifests, create the KMS and TLS Secrets from an Ansible Vault file, apply and sync `bootstrap/root-app.yaml`, sync `vault`, initialize Vault, and apply `terraform/vault-config`.
 
 ---
 
