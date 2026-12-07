@@ -8,13 +8,14 @@ apps) is reconciled from Git by `bootstrap/`.
 |---|---|---|
 | Preflight | this machine | Checks secrets and tools; asks you to type the host name before wiping |
 | Install k3s (`k3s` tag) | `k3s_server` over SSH | **Uninstalls k3s (destroys all cluster data)**, writes `/etc/rancher/k3s/config.yaml`, installs `k3s_version`, fetches the kubeconfig to `~/.kube/cluster-gitops.yaml` |
-| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials` and the TLS Secret, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, runs `scripts/init-vault.sh` |
+| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials` and the TLS Secret, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, runs `scripts/init-vault.sh` and `scripts/apply-vault-config.sh` (Terraform: Vault policies and Kubernetes auth) |
 
 Long-lived AWS resources (KMS key, IAM policy) stay in Terraform: `terraform/vault-kms`.
+Vault's ACL policies and Kubernetes auth are Terraform too (`terraform/vault-config`); the playbook applies them.
 
 ## Prerequisites (this machine)
 
-- `ansible-core` (`uv tool install ansible-core` or `brew install ansible`), `kubectl`, `jq`
+- `ansible-core` (`uv tool install ansible-core` or `brew install ansible`), `kubectl`, `jq`, `curl`, `terraform`
 - SSH access to the node as `jlp5353` with your default key; sudo on the node
 - The KMS key exists (`terraform -chdir=terraform/vault-kms apply`, one time)
 

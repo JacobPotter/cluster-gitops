@@ -28,7 +28,7 @@
     - name: Check local tools
       tags: [always]
       ansible.builtin.command: "which {{ item }}"
-      loop: [kubectl, jq]
+      loop: [kubectl, jq, curl, terraform]
       changed_when: false
 
     - name: Confirm the wipe
@@ -311,6 +311,19 @@
     - name: Vault output
       ansible.builtin.debug:
         var: vault_init.stdout_lines
+
+    # Policies and Kubernetes auth live in terraform/vault-config; VSO cannot
+    # authenticate until this has run.
+    - name: Apply Vault policies and Kubernetes auth (Terraform)
+      ansible.builtin.command: "{{ repo_root }}/scripts/apply-vault-config.sh --keys-file {{ vault_keys_file }} --auto-approve"
+      args:
+        chdir: "{{ repo_root }}"
+      register: vault_config
+      changed_when: "'Resources: 0 added, 0 changed, 0 destroyed' not in vault_config.stdout"
+
+    - name: Vault Terraform output
+      ansible.builtin.debug:
+        var: vault_config.stdout_lines
 
     - name: Next steps
       ansible.builtin.debug:

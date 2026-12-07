@@ -2,9 +2,11 @@
 # ==============================================================================
 # HashiCorp Vault Community Edition - Initialization & Provisioning Script
 # ==============================================================================
-# This script initializes Vault, unseals the instance, enables KV-v2 secrets
-# engine, configures Kubernetes ServiceAccount authentication, defines targeted
-# ACL policies, binds Kubernetes auth roles, and seeds initial secrets.
+# This script initializes Vault, unseals the instance, enables the KV-v2
+# secrets engine, and seeds initial secrets.
+# ACL policies and Kubernetes auth are managed by Terraform
+# (terraform/vault-config); apply them afterwards with
+# scripts/apply-vault-config.sh.
 # Safe to re-run: existing secrets are never overwritten (set VAULT_RESEED=true
 # to force), and an already-initialized Vault is only configured.
 #
@@ -215,113 +217,7 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 4. Enable & Configure Kubernetes Authentication
-# ------------------------------------------------------------------------------
-echo "⚙️  Configuring Kubernetes authentication method..."
-AUTH_LIST=$(vault_cmd auth list -format=json 2>/dev/null || echo "{}")
-if echo "${AUTH_LIST}" | jq -e '."kubernetes/"' > /dev/null 2>&1; then
-  echo "ℹ️  Kubernetes auth method is already enabled."
-else
-  vault_cmd auth enable kubernetes
-  echo "✅ Enabled Kubernetes auth method."
-fi
-
-echo "⚙️  Writing in-cluster Kubernetes auth engine configuration..."
-vault_cmd write auth/kubernetes/config \
-  kubernetes_host="https://kubernetes.default.svc:443"
-
-# ------------------------------------------------------------------------------
-# 5. Define Targeted Vault ACL Policies
-# ------------------------------------------------------------------------------
-echo "📜 Writing ACL policy: poke-db-policy..."
-if [[ "${USE_KUBECTL}" == "true" ]]; then
-  kubectl exec -i -n "${VAULT_NAMESPACE}" "${VAULT_POD}" -- env VAULT_TOKEN="${VAULT_TOKEN:-}" vault policy write poke-db-policy - << 'EOF'
-path "secret/data/poke-db/*" {
-  capabilities = ["read"]
-}
-path "secret/metadata/poke-db/*" {
-  capabilities = ["read", "list"]
-}
-EOF
-else
-  vault policy write poke-db-policy - << 'EOF'
-path "secret/data/poke-db/*" {
-  capabilities = ["read"]
-}
-path "secret/metadata/poke-db/*" {
-  capabilities = ["read", "list"]
-}
-EOF
-fi
-
-echo "📜 Writing ACL policy: minio-policy..."
-if [[ "${USE_KUBECTL}" == "true" ]]; then
-  kubectl exec -i -n "${VAULT_NAMESPACE}" "${VAULT_POD}" -- env VAULT_TOKEN="${VAULT_TOKEN:-}" vault policy write minio-policy - << 'EOF'
-path "secret/data/minio" {
-  capabilities = ["read"]
-}
-path "secret/metadata/minio" {
-  capabilities = ["read", "list"]
-}
-EOF
-else
-  vault policy write minio-policy - << 'EOF'
-path "secret/data/minio" {
-  capabilities = ["read"]
-}
-path "secret/metadata/minio" {
-  capabilities = ["read", "list"]
-}
-EOF
-fi
-
-echo "📜 Writing ACL policy: argocd-policy..."
-if [[ "${USE_KUBECTL}" == "true" ]]; then
-  kubectl exec -i -n "${VAULT_NAMESPACE}" "${VAULT_POD}" -- env VAULT_TOKEN="${VAULT_TOKEN:-}" vault policy write argocd-policy - << 'EOF'
-path "secret/data/argocd/*" {
-  capabilities = ["read"]
-}
-path "secret/metadata/argocd/*" {
-  capabilities = ["read", "list"]
-}
-EOF
-else
-  vault policy write argocd-policy - << 'EOF'
-path "secret/data/argocd/*" {
-  capabilities = ["read"]
-}
-path "secret/metadata/argocd/*" {
-  capabilities = ["read", "list"]
-}
-EOF
-fi
-
-# ------------------------------------------------------------------------------
-# 6. Bind Kubernetes Auth Roles
-# ------------------------------------------------------------------------------
-echo "🔗 Binding Kubernetes auth role: poke-db..."
-vault_cmd write auth/kubernetes/role/poke-db \
-  bound_service_account_names=poke-db-sa \
-  bound_service_account_namespaces=poke-db,poke-db-pr-*,default \
-  policies=poke-db-policy \
-  ttl=1h
-
-echo "🔗 Binding Kubernetes auth role: minio..."
-vault_cmd write auth/kubernetes/role/minio \
-  bound_service_account_names=default,minio-sa \
-  bound_service_account_namespaces=minio \
-  policies=minio-policy \
-  ttl=1h
-
-echo "🔗 Binding Kubernetes auth role: argocd..."
-vault_cmd write auth/kubernetes/role/argocd \
-  bound_service_account_names=default,argocd-sa,argocd-notifications-controller \
-  bound_service_account_namespaces=argocd \
-  policies=argocd-policy \
-  ttl=1h
-
-# ------------------------------------------------------------------------------
-# 7. Seed Initial Secrets
+# 4. Seed Initial Secrets
 # ------------------------------------------------------------------------------
 # Values are piped as JSON on stdin (`vault kv put <path> -`) so they never
 # appear in process arguments. Existing secrets are left alone unless
@@ -370,3 +266,4 @@ echo ""
 echo "================================================================="
 echo "🎉 HashiCorp Vault initialization and bootstrapping complete!"
 echo "================================================================="
+echo "👉 Next: apply ACL policies and Kubernetes auth with ./scripts/apply-vault-config.sh"
