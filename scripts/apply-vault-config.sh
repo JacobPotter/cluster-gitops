@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Apply terraform/vault-config (Vault ACL policies and Kubernetes auth)
+# Apply terraform/vault-config (KV mount, policies, Kubernetes auth, secrets)
 # ==============================================================================
-# Port-forwards the in-cluster Vault service, then runs terraform init/apply.
-# Run after scripts/init-vault.sh has initialized Vault; ansible/rebuild.yml
-# calls this script.
+# Port-forwards the in-cluster Vault service, adopts objects that exist in
+# Vault but not in Terraform state, then runs terraform init/apply.
+# Vault must be initialized and unsealed; ansible/rebuild.yml does that and
+# then calls this script.
 #
 # Usage:
 #   ./scripts/apply-vault-config.sh [--keys-file <path>] [--namespace <ns>] [--auto-approve]
 #
 # Token: VAULT_TOKEN from the environment, otherwise .root_token from the keys
-# file written by init-vault.sh (default: .vault-keys.json).
+# file written by `vault operator init` (default: .vault-keys.json).
+#
+# Seed values for baseline secrets are read from TF_VAR_poke_db_password,
+# TF_VAR_minio_root_user, TF_VAR_minio_root_password, TF_VAR_github_app_id,
+# TF_VAR_github_app_installation_id and TF_VAR_github_app_private_key. They are
+# used only when a secret does not exist yet (random or placeholder otherwise).
 #
 # Environment Variables:
 #   VAULT_NAMESPACE   Namespace of the Vault service (default: vault)
 #   VAULT_KEYS_FILE   Keys file to read the root token from (default: .vault-keys.json)
 #   VAULT_LOCAL_PORT  Local port for the port-forward (default: 18200)
+#   TERRAFORM         Terraform binary (default: terraform; needs >= 1.11)
 # ==============================================================================
 
 set -euo pipefail
@@ -26,6 +33,8 @@ VAULT_NAMESPACE="${VAULT_NAMESPACE:-vault}"
 VAULT_KEYS_FILE="${VAULT_KEYS_FILE:-.vault-keys.json}"
 VAULT_LOCAL_PORT="${VAULT_LOCAL_PORT:-18200}"
 AUTO_APPROVE=false
+TERRAFORM="${TERRAFORM:-terraform}"
+TF_MIN_VERSION="1.11.0"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -40,12 +49,19 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for cmd in kubectl terraform jq curl; do
+for cmd in kubectl "${TERRAFORM}" jq curl; do
   if ! command -v "${cmd}" &>/dev/null; then
     echo "❌ Error: '${cmd}' is required but not installed." >&2
     exit 1
   fi
 done
+
+TF_VERSION="$("${TERRAFORM}" version -json | jq -r .terraform_version)"
+if [[ "$(printf '%s\n%s\n' "${TF_MIN_VERSION}" "${TF_VERSION}" | sort -V | head -1)" != "${TF_MIN_VERSION}" ]]; then
+  echo "❌ Error: Terraform ${TF_VERSION} is too old; ${TF_MIN_VERSION}+ is required (ephemeral values, write-only attributes)." >&2
+  echo "   Install it with: brew install hashicorp/tap/terraform" >&2
+  exit 1
+fi
 
 TOKEN_SOURCE="VAULT_TOKEN environment variable"
 if [[ -z "${VAULT_TOKEN:-}" ]]; then
@@ -90,7 +106,7 @@ for attempt in {1..30}; do
 done
 
 if ! curl -sf -o /dev/null "${VAULT_ADDR}/v1/sys/health"; then
-  echo "❌ Error: Vault is not initialized, unsealed and active. Run scripts/init-vault.sh first." >&2
+  echo "❌ Error: Vault is not initialized, unsealed and active (ansible/rebuild.yml initializes it)." >&2
   exit 1
 fi
 
@@ -101,21 +117,39 @@ if ! printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -sf -o /dev/null -H @-
   exit 1
 fi
 
-terraform -chdir="${TF_DIR}" init -input=false
+vault_get() { # GET /v1/<path> with the token header from stdin; prints the body
+  printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -sf -H @- "${VAULT_ADDR}/v1/$1"
+}
 
-# Adopt an auth mount created before Terraform owned it (by the old
-# init-vault.sh): creating it again fails with "path is already in use".
-AUTH_RESOURCE="module.vault.vault_auth_backend.kubernetes"
-if ! terraform -chdir="${TF_DIR}" state list 2>/dev/null | grep -qx "${AUTH_RESOURCE}"; then
-  if printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -sf -H @- "${VAULT_ADDR}/v1/sys/auth" \
-      | jq -e '.data["kubernetes/"]' >/dev/null; then
-    echo "📥 auth/kubernetes already exists in Vault; importing it into Terraform state..."
-    terraform -chdir="${TF_DIR}" import -input=false "${AUTH_RESOURCE}" kubernetes
+"${TERRAFORM}" -chdir="${TF_DIR}" init -input=false
+
+# Adopt objects created before Terraform owned them (by the retired
+# init-vault.sh): creating them again fails ("path is already in use") or, for
+# secrets, would overwrite live values. Imported secrets keep their values: the
+# module never rewrites a secret it did not create.
+#   <terraform address> | <Vault API path to probe> | <jq test on the body> | <import id>
+IMPORTS=(
+  'module.vault.vault_auth_backend.kubernetes|sys/auth|.data["kubernetes/"]|kubernetes'
+  'module.vault.vault_mount.kv|sys/mounts|.data["secret/"]|secret'
+  'module.vault.vault_kv_secret_v2.poke_db_api|secret/data/poke-db/api|.data.data|secret/data/poke-db/api'
+  'module.vault.vault_kv_secret_v2.poke_db_postgres|secret/data/poke-db/postgres|.data.data|secret/data/poke-db/postgres'
+  'module.vault.vault_kv_secret_v2.minio|secret/data/minio|.data.data|secret/data/minio'
+  'module.vault.vault_kv_secret_v2.argocd_notifications|secret/data/argocd/notifications|.data.data|secret/data/argocd/notifications'
+)
+STATE="$("${TERRAFORM}" -chdir="${TF_DIR}" state list 2>/dev/null || true)"
+for entry in "${IMPORTS[@]}"; do
+  IFS='|' read -r address probe test id <<< "${entry}"
+  if grep -qxF "${address}" <<< "${STATE}"; then
+    continue
   fi
-fi
+  if vault_get "${probe}" 2>/dev/null | jq -e "${test}" >/dev/null 2>&1; then
+    echo "📥 ${id} already exists in Vault; importing it as ${address}..."
+    "${TERRAFORM}" -chdir="${TF_DIR}" import -input=false "${address}" "${id}"
+  fi
+done
 
 APPLY_ARGS=(-input=false)
 if [[ "${AUTO_APPROVE}" == "true" ]]; then
   APPLY_ARGS+=(-auto-approve)
 fi
-terraform -chdir="${TF_DIR}" apply "${APPLY_ARGS[@]}"
+"${TERRAFORM}" -chdir="${TF_DIR}" apply "${APPLY_ARGS[@]}"

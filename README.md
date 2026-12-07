@@ -59,9 +59,8 @@ cluster-gitops/
 ├── terraform/
 │   ├── vault-kms/                           # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 │   ├── vault-config/                        # Vault in-cluster config: applies modules/vault
-│   └── modules/vault/                       # ACL policies (policies/*.hcl) and Kubernetes auth roles
+│   └── modules/vault/                       # KV mount, ACL policies (policies/*.hcl), Kubernetes auth roles, baseline secrets
 ├── scripts/
-│   ├── init-vault.sh                        # Vault init (KMS-aware) and secret seeding
 │   ├── apply-vault-config.sh                # Port-forward Vault and apply terraform/vault-config
 │   └── validate-charts.sh                   # Build, lint, and render every chart
 └── README.md
@@ -119,51 +118,44 @@ graph TD
 3. **Authentication & Access Control**:
    - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, and `argocd-notifications-controller` in `argocd`. Each role binds only that ServiceAccount.
    - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`).
-   - Policies, the `auth/kubernetes` method and its roles are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
+   - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
 ### Bootstrap & Initialization Runbook
 
-`ansible/rebuild.yml` runs this as part of a rebuild. To run it by hand against a running `vault-0`:
+`ansible/rebuild.yml` brings Vault up in two steps:
+
+1. **Initialize** (Ansible tasks): `vault operator init` with 1 share and threshold 1 (homelab). With AWS KMS auto-unseal it
+   issues **recovery keys** and Vault unseals itself; with Shamir sealing it issues unseal keys and Ansible unseals Vault.
+   The root token and keys are saved to `.vault-keys.json` (git-ignored, mode 0600). Move them to a password manager.
+2. **Configure** (Terraform, `scripts/apply-vault-config.sh`): applies `terraform/vault-config`.
+
+### Vault Configuration (Terraform)
+
+`terraform/vault-config` applies `terraform/modules/vault`. It needs **Terraform 1.11 or newer**
+(`brew install hashicorp/tap/terraform`) for ephemeral values and write-only attributes:
+
+- `mounts.tf`: the KV-v2 secrets engine at `secret/`.
+- `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`).
+- `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio` and
+  `argocd`, each bound to a single ServiceAccount.
+- `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio` and
+  `secret/argocd/notifications`. They are **seeded once**: Terraform writes a secret only when it creates it, so later
+  applies never overwrite values changed in Vault (see the rotation runbook below). Values are written through
+  write-only attributes and never stored in Terraform state, which is local and git-ignored.
+
+Seed values come from `TF_VAR_*` variables (Ansible passes them from `secrets.yml`). Unset passwords are generated
+randomly; unset GitHub App fields are seeded as `REPLACE_ME`, to be replaced in Vault.
+
+To apply by hand (port-forwards `svc/vault`, reads the token from `VAULT_TOKEN` or `.vault-keys.json`, and shows the plan
+before applying):
 
 ```bash
-# Seed values are read from the environment (placeholders when unset); never pass them as arguments
-POKE_DB_PASSWORD=... MINIO_ROOT_PASSWORD=... ./scripts/init-vault.sh
+./scripts/apply-vault-config.sh
 ```
 
-The script will:
-- Initialize Vault (1 key share, threshold 1 for homelab/development). With AWS KMS auto-unseal it issues **recovery keys**
-  and Vault unseals itself; with Shamir sealing it issues unseal keys and unseals the instance.
-- Save the root token and keys to `.vault-keys.json` (gitignored). Move them to a password manager.
-- Enable the KV-v2 secrets engine at path `secret/`.
-- Seed `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`, and `secret/argocd/notifications` from environment
-  variables (`POKE_DB_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
-  `GITHUB_APP_PRIVATE_KEY`). Existing secrets are never overwritten unless `VAULT_RESEED=true`, so re-runs are safe.
-
-### Vault Policies & Kubernetes Auth (Terraform)
-
-ACL policies and Kubernetes auth are managed by Terraform, not the init script:
-
-- `terraform/modules/vault/policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`).
-- `terraform/modules/vault/auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles
-  `poke-db`, `minio` and `argocd`, each bound to a single ServiceAccount.
-- `terraform/vault-config/`: the root configuration (local state, git-ignored).
-
-`ansible/rebuild.yml` applies it after `init-vault.sh`. To apply it by hand (port-forwards `svc/vault`, reads the token from
-`VAULT_TOKEN` or `.vault-keys.json`, and shows the plan before applying):
-
-```bash
-VAULT_TOKEN=... ./scripts/apply-vault-config.sh
-```
-
-On a cluster where `init-vault.sh` already enabled Kubernetes auth (before Terraform owned it), adopt the existing mount once
-before the first apply:
-
-```bash
-VAULT_ADDR=http://127.0.0.1:18200 VAULT_TOKEN=... \
-  terraform -chdir=terraform/vault-config import module.vault.vault_auth_backend.kubernetes kubernetes
-```
-
-(Run it while `kubectl -n vault port-forward svc/vault 18200:8200` is open, after `terraform -chdir=terraform/vault-config init`.)
+The script imports Vault objects that already exist but are missing from Terraform state (the Kubernetes auth method, the
+KV mount, the baseline secrets), so it adopts a Vault configured before Terraform owned it. Imported secrets keep their
+values.
 
 ### Secret Management & Rotation Runbook
 
@@ -364,8 +356,8 @@ Long-lived AWS resources stay in Terraform; the disposable cluster is rebuilt by
 2. Create the encrypted secrets file: `ansible/inventory/group_vars/all/secrets.yml` from `secrets.example.yml`
    (KMS access key, TLS cert/key, optional seed values), then `ansible-vault encrypt` it.
 3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes and reinstalls k3s, installs Argo CD,
-   creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, runs `scripts/init-vault.sh`, and applies
-   `terraform/vault-config` (policies and Kubernetes auth) with `scripts/apply-vault-config.sh`.
+   creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, initializes Vault, and applies
+   `terraform/vault-config` (KV mount, policies, Kubernetes auth, baseline secrets) with `scripts/apply-vault-config.sh`.
 4. Move the root token and recovery key from `.vault-keys.json` to a password manager.
 5. Confirm `kubectl get vaultstaticsecrets -A` shows every secret synced and all Applications are Synced/Healthy.
 

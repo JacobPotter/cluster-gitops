@@ -1,4 +1,4 @@
-name: Validate Helm Charts and Ansible
+name: Validate Helm Charts, Ansible and Terraform
 
 on:
   pull_request:
@@ -37,3 +37,24 @@ jobs:
         run: |
           pipx run --spec ansible-core ansible-playbook rebuild.yml --syntax-check
           pipx run ansible-lint rebuild.yml
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.x
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Validate root configurations
+        run: |
+          for stack in vault-config vault-kms; do
+            echo "==> terraform/${stack}"
+            terraform -chdir="terraform/${stack}" init -backend=false -input=false
+            terraform -chdir="terraform/${stack}" validate
+          done

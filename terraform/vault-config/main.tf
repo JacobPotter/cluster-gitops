@@ -1,7 +1,15 @@
-# Vault's in-cluster configuration: ACL policies and Kubernetes auth.
+# Vault's in-cluster configuration: KV mount, ACL policies, Kubernetes auth,
+# and seed-once baseline secrets.
 # Apply with scripts/apply-vault-config.sh (ansible/rebuild.yml does this).
 module "vault" {
   source = "../modules/vault"
+
+  poke_db_password           = var.poke_db_password
+  minio_root_user            = var.minio_root_user
+  minio_root_password        = var.minio_root_password
+  github_app_id              = var.github_app_id
+  github_app_installation_id = var.github_app_installation_id
+  github_app_private_key     = var.github_app_private_key
 }
 
 output "kubernetes_auth_path" {
