@@ -344,6 +344,12 @@ Prometheus runs internally in `monitoring`, scrapes itself, kube-state-metrics, 
 retains 15 days of metrics on an 8Gi PVC. Grafana uses a persistent 5Gi PVC and has Prometheus provisioned as its default
 data source at `http://prometheus-server`.
 
+- Grafana provisions Node Exporter Full (`1860`) and Kubernetes Global, Namespaces, Nodes, and Pods dashboards (`15757`–`15760`) from pinned Grafana.com revisions.
+- The Git-managed **PokeDB API** dashboard shows request rate, 5xx ratio, p50/p95 latency by route, and in-flight requests.
+  The API exposes `http_requests_total`, `http_request_duration_seconds`, and `http_requests_in_flight` at `/metrics`,
+  with route-template labels to keep metric cardinality bounded.
+- The PokeDB chart annotates API pods for scraping. Until an API image containing `/metrics` is built and promoted,
+  Prometheus will discover the target but receive a 404; the dashboard has data after that release rolls out.
 - **Grafana LAN URL**: `http://grafana.pttr-dev-lab` (no public route).
 - **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
 - **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
