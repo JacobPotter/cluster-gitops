@@ -11,7 +11,11 @@ metadata:
     {{- include "common.labels" (dict "root" $ "name" "refresh-db-seed") | nindent 4 }}
   annotations:
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # HookSucceeded deletes the Job once it succeeds. A completed hook that is
+    # kept keeps Argo CD's hook finalizer, which blocks deleting the
+    # Application (e.g. when a preview PR closes). Failed Jobs are kept for
+    # debugging until the next sync replaces them.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 7200
