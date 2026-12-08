@@ -24,7 +24,8 @@ livenessProbe:
   initialDelaySeconds: 15
   periodSeconds: 10
 env:
-  {{- range $key := list "DB_HOST" "DB_NAME" "DB_USER" }}
+  {{- /* Every api.config key (DB_*, REDIS_ADDR, ...) from the api-config ConfigMap. */}}
+  {{- range $key := keys .Values.api.config | sortAlpha }}
   - name: {{ $key }}
     valueFrom:
       configMapKeyRef:
