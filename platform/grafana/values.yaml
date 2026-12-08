@@ -22,6 +22,60 @@ grafana:
           access: proxy
           url: http://prometheus-server
           isDefault: true
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: default
+          orgId: 1
+          folder: ""
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/default
+        - name: poke-db
+          orgId: 1
+          folder: PokeDB
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/poke-db
+  dashboards:
+    default:
+      node-exporter-full:
+        gnetId: 1860
+        revision: 46
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+      kubernetes-global:
+        gnetId: 15757
+        revision: 47
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+      kubernetes-namespaces:
+        gnetId: 15758
+        revision: 48
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+      kubernetes-nodes:
+        gnetId: 15759
+        revision: 40
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+      kubernetes-pods:
+        gnetId: 15760
+        revision: 43
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+  dashboardsConfigMaps:
+    poke-db: grafana-poke-db-dashboard
 
 routes:
   backend:

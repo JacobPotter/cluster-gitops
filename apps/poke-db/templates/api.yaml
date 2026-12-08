@@ -9,6 +9,10 @@ initContainers:
     envFrom:
       - configMapRef:
           name: api-config
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8080"
+  prometheus.io/path: "/metrics"
 ports:
   - containerPort: 8080
 readinessProbe:

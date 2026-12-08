@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-poke-db-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  poke-db-api.json: |-
+    {{- .Files.Get "dashboards/poke-db-api.json" | nindent 4 }}

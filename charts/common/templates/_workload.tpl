@@ -5,6 +5,7 @@ Component values:
   image:            {repository, tag, pullPolicy (omitted -> Kubernetes default)}
   replicas:         int (default 1)
   strategy:         raw Deployment strategy
+  podAnnotations:   raw map added to the pod template metadata
   serviceAccountName, terminationGracePeriodSeconds
   podSecurityContext, securityContext, resources: raw
   initContainers:   raw list
@@ -41,6 +42,10 @@ spec:
     metadata:
       labels:
         {{- include "common.labels" . | nindent 8 }}
+      {{- with $s.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       {{- with $s.serviceAccountName }}
       serviceAccountName: {{ . }}
