@@ -2,7 +2,7 @@
 # do not edit them by hand.
 api:
   image:
-    tag: sha-4c0b313
+    tag: sha-0705c64
 frontend:
   image:
-    tag: sha-4c0b313
+    tag: sha-0705c64
