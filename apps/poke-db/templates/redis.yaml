@@ -1,0 +1,45 @@
+{{- /*
+Redis response cache for the PokeDB API (cache-aside, keys under poke:*).
+The API and refresh-db read REDIS_ADDR from api-config; refresh-db flushes
+poke:* after each successful refresh. Data is a cache, so losing it is safe:
+append-only persistence just avoids a cold cache after a restart.
+*/ -}}
+{{- define "poke-db.redis" -}}
+image:
+  {{- toYaml .Values.redis.image | nindent 2 }}
+strategy:
+  type: Recreate
+args:
+  - --appendonly
+  - "yes"
+  - --maxmemory
+  - {{ .Values.redis.maxMemory | quote }}
+  - --maxmemory-policy
+  - allkeys-lru
+ports:
+  - name: redis
+    containerPort: 6379
+persistence:
+  claimName: redis-pvc
+  volumeName: redis-data
+  mountPath: /data
+  size: {{ .Values.redis.storageSize }}
+readinessProbe:
+  exec:
+    command: ["redis-cli", "ping"]
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+livenessProbe:
+  exec:
+    command: ["redis-cli", "ping"]
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 3
+service:
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "redis" "spec" (include "poke-db.redis" . | fromYaml)) }}
