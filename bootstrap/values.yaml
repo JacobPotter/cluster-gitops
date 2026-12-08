@@ -37,6 +37,11 @@ applications:
     namespace: default
     syncWave: 0
 
+  - name: dns
+    path: platform/dns
+    namespace: dns
+    syncWave: 0
+
   - name: argocd-config
     path: platform/argocd
     namespace: argocd

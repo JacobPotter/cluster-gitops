@@ -16,7 +16,8 @@ Component values:
   volumeMounts, volumes: raw lists (in addition to persistence)
   persistence:      {claimName, size, accessModes, volumeName, mountPath}
                     -> renders a PVC and mounts it into the container
-  service:          {type, ports: raw list} -> renders a Service named <component>
+  service:          {type, ports: raw list, annotations, externalTrafficPolicy}
+                    -> renders a Service named <component>
 */}}
 
 {{- define "common.deployment" -}}
@@ -138,8 +139,15 @@ metadata:
   name: {{ .name }}
   labels:
     {{- include "common.labels" . | nindent 4 }}
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: {{ $svc.type | default "ClusterIP" }}
+  {{- with $svc.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
   selector:
     {{- include "common.selectorLabels" . | nindent 4 }}
   ports:

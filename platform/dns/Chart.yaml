@@ -1,0 +1,9 @@
+apiVersion: v2
+name: platform-dns
+description: Blocky LAN DNS resolver with ad blocking and k8s_gateway for the LAN zone.
+type: application
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

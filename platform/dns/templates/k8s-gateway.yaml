@@ -1,0 +1,155 @@
+{{- /*
+k8s_gateway answers the LAN zone from HTTPRoute hostnames with the parent
+Gateway's address. It is maintained here instead of using the upstream chart,
+whose ClusterRole cannot be narrowed. With only HTTPRoute enabled, 1.8.x gets
+the gatewayclasses and httproutes CRDs to check that they exist, then lists and
+watches Gateways and HTTPRoutes. Its DNSEndpoint CRD check is denied and
+skipped. Re-check newKubeController in the plugin's kubernetes.go before
+bumping the image.
+*/}}
+{{- define "platform-dns.k8sGateway.corefile" -}}
+{{ required "k8sGateway.domain is required" .Values.k8sGateway.domain }}:1053 {
+    errors
+    health {
+        lameduck 5s
+    }
+    ready
+    prometheus 0.0.0.0:9153
+    k8s_gateway {{ .Values.k8sGateway.domain }} {
+        apex k8s-gateway.{{ .Release.Namespace }}
+        ttl {{ .Values.k8sGateway.ttl }}
+        resources HTTPRoute
+    }
+}
+{{- end -}}
+
+{{- define "platform-dns.k8sGateway" -}}
+image:
+  {{- toYaml .Values.k8sGateway.image | nindent 2 }}
+serviceAccountName: k8s-gateway
+args:
+  - -conf
+  - /etc/coredns/Corefile
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+ports:
+  - name: dns-udp
+    containerPort: 1053
+    protocol: UDP
+  - name: dns-tcp
+    containerPort: 1053
+    protocol: TCP
+  - name: metrics
+    containerPort: 9153
+    protocol: TCP
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8181
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 3
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 5
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+podAnnotations:
+  checksum/config: {{ include "platform-dns.k8sGateway.corefile" . | sha256sum | quote }}
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9153"
+  prometheus.io/path: "/metrics"
+volumeMounts:
+  - name: config
+    mountPath: /etc/coredns
+    readOnly: true
+volumes:
+  - name: config
+    configMap:
+      name: k8s-gateway-config
+service:
+  type: ClusterIP
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP
+{{- end -}}
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: k8s-gateway
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "k8s-gateway") | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-k8s-gateway
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "k8s-gateway") | nindent 4 }}
+rules:
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    resourceNames:
+      - gatewayclasses.gateway.networking.k8s.io
+      - httproutes.gateway.networking.k8s.io
+    verbs:
+      - get
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gateways
+      - httproutes
+    verbs:
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-k8s-gateway
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "k8s-gateway") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-k8s-gateway
+subjects:
+  - kind: ServiceAccount
+    name: k8s-gateway
+    namespace: {{ .Release.Namespace }}
+---
+{{ include "common.configmap" (dict "root" $ "name" "k8s-gateway-config" "data" (dict "Corefile" (include "platform-dns.k8sGateway.corefile" .))) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "k8s-gateway" "spec" (include "platform-dns.k8sGateway" . | fromYaml)) }}

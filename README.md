@@ -42,10 +42,13 @@ cluster-gitops/
 │   │   ├── files/health/*.lua               # Custom health checks, one per <group>_<Kind>
 │   │   ├── files/notifications.yaml         # Notification services, triggers, templates
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
+│   ├── dns/                                 # LAN DNS: Blocky (ad blocking) + k8s_gateway for *.pttr-dev-lab
+│   │   ├── values.yaml                      # Blocky config (upstreams, lists), k8s_gateway image and zone
+│   │   └── templates/                       # blocky.yaml, k8s-gateway.yaml (narrow RBAC)
 │   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
 │   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
-│   ├── metallb/                             # Umbrella: MetalLB + L2 pool for the Gateway's LAN IP
+│   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── minio/                               # MinIO S3 object storage
 │   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
@@ -344,7 +347,9 @@ Prometheus runs internally in `monitoring`, scrapes itself, kube-state-metrics, 
 retains 15 days of metrics on an 8Gi PVC. Grafana uses a persistent 5Gi PVC and has Prometheus provisioned as its default
 data source at `http://prometheus-server`.
 
-- Grafana provisions Node Exporter Full (`1860`) and Kubernetes Global, Namespaces, Nodes, and Pods dashboards (`15757`–`15760`) from pinned Grafana.com revisions.
+- Grafana provisions Node Exporter Full (`1860`), Kubernetes Global, Namespaces, Nodes, and Pods (`15757`–`15760`), and
+  Blocky (`13768`) dashboards from pinned Grafana.com revisions. Blocky's query-log panels stay empty because no query
+  log database is configured.
 - The Git-managed **PokeDB API** dashboard shows request rate, 5xx ratio, p50/p95 latency by route, and in-flight requests.
   The API exposes `http_requests_total`, `http_request_duration_seconds`, and `http_requests_in_flight` at `/metrics`,
   with route-template labels to keep metric cardinality bounded.
@@ -364,6 +369,90 @@ Open WebUI provides a ChatGPT-compatible web interface connected to the host Oll
 
 ---
 
+## LAN DNS (Blocky)
+
+`platform/dns` (Application `dns`) provides ad-blocking DNS for the whole LAN. It is stateless: there is no PVC, and all
+configuration lives in `platform/dns/values.yaml`.
+
+```mermaid
+graph LR
+  DHCP[Router DHCP] -->|DNS 1| Blocky
+  DHCP -->|DNS 2| RouterDNS[Router DNS]
+  Client[LAN client] -->|53 on 192.168.0.214| Blocky
+  Blocky -->|pttr-dev-lab| K8sGW[k8s_gateway]
+  K8sGW -->|reads| Routes[HTTPRoutes + Gateway]
+  Blocky -->|other names, DNS-over-TLS| Upstream[Cloudflare / Quad9]
+  RouterDNS --> Upstream
+  Client -->|80/443 on 192.168.0.213| Envoy[Envoy Gateway]
+```
+
+- **Blocky** listens on UDP and TCP 53 at `192.168.0.214`, the only address in the MetalLB `dns` pool
+  (`platform/metallb/values.yaml`). That pool has `autoAssign: false`, so Envoy Gateway can never take it, and the
+  Service requests it with `metallb.io/address-pool: dns`. `externalTrafficPolicy: Local` keeps client IPs in Blocky's
+  logs. The address is LAN-only: there is no router port-forward.
+- **Filtering**: names on the `ads` denylists resolve to `0.0.0.0`; allowlist entries override them. Everything else goes
+  to the DNS-over-TLS upstreams, never to CoreDNS or the router. Blocky serves queries while the lists download.
+- **`*.pttr-dev-lab`**: Blocky forwards the zone to `k8s-gateway` (ClusterIP), which answers with the Gateway address
+  (`192.168.0.213`) for any HTTPRoute hostname, including PR previews, and NXDOMAIN for unknown names. It answers A
+  records only. `*.webwizardssoftware.com` still resolves through public DNS.
+- **k8s_gateway** (`ghcr.io/k8s-gateway/k8s_gateway`) is templated locally rather than through the upstream chart, so
+  its ClusterRole is limited to `get` on the `gatewayclasses`/`httproutes` CRDs and `list`/`watch` on Gateways and
+  HTTPRoutes. When bumping its image, recheck which resources the new version reads (see the comment in
+  `platform/dns/templates/k8s-gateway.yaml`).
+- **Metrics**: Prometheus scrapes Blocky (`:4000/metrics`) and k8s_gateway (`:9153/metrics`); Grafana has a Blocky dashboard.
+
+### Changing Blocklists and Upstreams
+
+Edit `blocky.config` in `platform/dns/values.yaml` (`blocking.denylists`, `blocking.allowlists`,
+`upstreams.groups.default`) and open a PR. After merge, Argo CD rolls Blocky; the `checksum/config` annotation changes,
+and `maxUnavailable: 0` keeps the old pod serving until the new one is Ready.
+
+Blocky's HTTP API is not exposed. To pause blocking or refresh lists temporarily:
+
+```bash
+kubectl -n dns port-forward deploy/blocky 4000
+curl http://localhost:4000/api/blocking/status
+curl "http://localhost:4000/api/blocking/disable?duration=5m"
+curl -X POST http://localhost:4000/api/lists/refresh
+```
+
+The Grafana dashboard's blocking-control links target `http://localhost:4000` and work while this port-forward runs.
+
+### Router Cutover Runbook
+
+1. **Reserve the DNS IP.** Make sure `192.168.0.214` is outside the router's DHCP range, or reserve it. If you use a
+   different address, change the `dns` pool in `platform/metallb/values.yaml` first. An address conflict breaks DNS.
+2. **Merge and wait** for the `metallb` and `dns` Applications to be Synced and Healthy, and for
+   `kubectl -n dns get svc blocky` to show `EXTERNAL-IP 192.168.0.214`.
+3. **Test from one client** before touching DHCP:
+   ```bash
+   dig @192.168.0.214 ad.doubleclick.net +short             # 0.0.0.0 (blocked)
+   dig @192.168.0.214 example.com +short                    # public address (allowed)
+   dig @192.168.0.214 grafana.pttr-dev-lab +short           # 192.168.0.213
+   dig @192.168.0.214 pr-<N>.poke-db.pttr-dev-lab +short    # 192.168.0.213 (open preview)
+   dig @192.168.0.214 nope.pttr-dev-lab                     # NXDOMAIN
+   dig @192.168.0.214 argocd.webwizardssoftware.com +short  # public DNS answer
+   dig @192.168.0.214 example.com +tcp +short               # TCP works
+   ```
+4. **Router upstream.** Confirm the router's own DNS forwards to independent upstreams (ISP or public resolvers), never
+   to `192.168.0.214`, or the fallback loops back into the cluster.
+5. **DHCP.** Hand out `192.168.0.214` as the first DNS server and the router as the second. Check IPv6 too: if the router
+   advertises its own IPv6 DNS server (RA/RDNSS or DHCPv6), clients can bypass Blocky over IPv6. Then renew client leases.
+6. **Keep the node independent.** Do not point the k3s node's resolver (`/etc/resolv.conf`, systemd-resolved) at
+   Blocky. The node must keep resolving through the router or a public resolver, so image pulls during a rebuild work
+   and CoreDNS never depends on Blocky.
+
+**Rollback:** set the router as the only DHCP DNS server again and renew client leases. To stop the workload too, set
+`autoSync: false` on the `dns` entry in `bootstrap/values.yaml` or remove the entry.
+
+**Trade-offs:**
+
+- The router fallback is unfiltered. Operating systems choose between DNS servers differently, so some queries skip
+  Blocky even while it is healthy. That fallback also keeps the LAN resolving names while k3s is down or being rebuilt.
+- `*.pttr-dev-lab` resolves through the fallback only if the router serves that zone itself.
+
+---
+
 ## Traffic & Ingress Routing Flow
 
 - **Public HTTPS Traffic (`*.webwizardssoftware.com`)**: Terminated on Envoy Gateway port 443 with TLS wildcard
@@ -371,6 +460,7 @@ Open WebUI provides a ChatGPT-compatible web interface connected to the host Oll
 - **Public HTTP Redirection**: Port 80 requests for `*.webwizardssoftware.com` are upgraded via Gateway API
   `RequestRedirect` filter to `https://` with HTTP 301.
 - **Internal LAN Traffic (`*.pttr-dev-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
+  Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
 
 ---
 
@@ -416,6 +506,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
+| `dns` | `platform/dns` | `dns` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |
 | `prometheus` | `platform/prometheus` | `monitoring` | 0 |

@@ -1,12 +1,21 @@
+{{- $pools := required "pools is required" .Values.pools }}
+{{- range $index, $pool := $pools }}
+{{- if $index }}
+---
+{{- end }}
 # Validated by MetalLB's webhook, so the first sync can fail until the
 # controller is Ready; the Application's retry policy handles that.
 apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
 metadata:
-  name: lan
+  name: {{ required "pool.name is required" $pool.name }}
 spec:
   addresses:
-    {{- toYaml (required "addresses is required" .Values.addresses) | nindent 4 }}
+    {{- toYaml (required (printf "pool %s addresses are required" $pool.name) $pool.addresses) | nindent 4 }}
+  {{- if hasKey $pool "autoAssign" }}
+  autoAssign: {{ $pool.autoAssign }}
+  {{- end }}
+{{- end }}
 ---
 apiVersion: metallb.io/v1beta1
 kind: L2Advertisement
@@ -14,4 +23,6 @@ metadata:
   name: lan
 spec:
   ipAddressPools:
-    - lan
+    {{- range $pool := $pools }}
+    - {{ required "pool.name is required" $pool.name }}
+    {{- end }}

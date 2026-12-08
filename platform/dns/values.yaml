@@ -1,0 +1,46 @@
+blocky:
+  image:
+    repository: ghcr.io/0xerr0r/blocky
+    tag: v0.38.0
+
+  config:
+    upstreams:
+      init:
+        strategy: fast
+      groups:
+        default:
+          - tcp-tls:1.1.1.1:853#cloudflare-dns.com
+          - tcp-tls:9.9.9.9:853#dns.quad9.net
+    blocking:
+      denylists:
+        ads:
+          - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+      allowlists:
+        ads: []
+      clientGroupsBlock:
+        default:
+          - ads
+      blockType: zeroIp
+      loading:
+        strategy: fast
+    caching:
+      minTime: 5m
+      maxTime: 30m
+    ports:
+      dns: 5353
+      http: 4000
+    prometheus:
+      enable: true
+      path: /metrics
+    # conditional.mapping for k8sGateway.domain is added by the template and
+    # points at the k8s-gateway Service in the release namespace.
+
+k8sGateway:
+  # Maintained successor of ori-edge/k8s_gateway, whose quay.io image is no
+  # longer pullable. Tags have no "v" prefix.
+  image:
+    repository: ghcr.io/k8s-gateway/k8s_gateway
+    tag: 1.8.2
+  # Zone answered from HTTPRoute hostnames; Blocky forwards it to k8s-gateway.
+  domain: pttr-dev-lab
+  ttl: 60

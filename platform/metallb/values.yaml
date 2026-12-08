@@ -1,9 +1,15 @@
-# Addresses MetalLB may assign to LoadBalancer Services. The only LoadBalancer
-# Service is Envoy Gateway's, so a single address pins the Gateway IP that DNS
-# records and router port-forwards point at. Using the node IP requires k3s's
-# bundled ServiceLB and Traefik to be disabled (ansible/ handles that).
-addresses:
-  - 192.168.0.213/32
+# The lan pool preserves Envoy Gateway's address. The dedicated dns pool is
+# excluded from automatic assignment; reserve its address outside the router's
+# DHCP range and request it explicitly from the Blocky Service.
+pools:
+  - name: lan
+    addresses:
+      - 192.168.0.213/32
+    autoAssign: true
+  - name: dns
+    addresses:
+      - 192.168.0.214/32
+    autoAssign: false
 
 # Values for the upstream metallb chart.
 metallb: {}
