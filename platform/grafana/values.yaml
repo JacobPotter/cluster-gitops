@@ -74,6 +74,17 @@ grafana:
         datasource:
           - name: DS_PROMETHEUS
             value: prometheus
+      # Blocky's API is not exposed; its blocking-control links work while
+      # `kubectl -n dns port-forward deploy/blocky 4000` is running. The chart
+      # substitutes values with sed s/.../.../, so slashes must be escaped.
+      blocky:
+        gnetId: 13768
+        revision: 8
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+          - name: VAR_BLOCKY_URL
+            value: 'http:\/\/localhost:4000'
   dashboardsConfigMaps:
     poke-db: grafana-poke-db-dashboard
 
