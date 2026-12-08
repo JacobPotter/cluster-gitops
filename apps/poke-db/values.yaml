@@ -3,6 +3,11 @@
 
 serviceAccountName: poke-db-sa
 
+namespace:
+  # Render the release Namespace (templates/namespace.yaml) so deleting the
+  # Application deletes it. Previews only; keep false in production.
+  manage: false
+
 api:
   image:
     repository: ghcr.io/jacobpotter/poke-db-api

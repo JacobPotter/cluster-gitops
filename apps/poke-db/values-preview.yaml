@@ -6,6 +6,11 @@
 #   assets.prefix: "previews/pr-N/" -> MinIO keys under previews/, expired after 7 days
 # Add preview-only overrides (smaller volumes, fewer replicas, ...) here.
 
+# Own the poke-db-pr-N namespace, so closing the PR (which deletes the
+# Application) removes the namespace instead of leaving it behind.
+namespace:
+  manage: true
+
 routes:
   # Previews are served over plain HTTP: the gateway certificate covers only
   # *.webwizardssoftware.com, and a wildcard matches one label, so

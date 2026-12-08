@@ -5,8 +5,11 @@
 # http://pr-<N>.poke-db.webwizardssoftware.com (HTTP only: the certificate does
 # not cover *.poke-db; see apps/poke-db/values-preview.yaml).
 # The refresh-db-seed PostSync hook seeds it on first sync.
-# Removing the label or closing the PR deletes the Application; delete the
-# leftover namespace with: kubectl delete ns poke-db-pr-<N>
+# Removing the label or closing the PR deletes the Application, and with it
+# the namespace (values-preview.yaml sets namespace.manage, so the chart owns
+# it). CreateNamespace=true below only covers the first sync. If a failed seed
+# Job is still holding argocd.argoproj.io/hook-finalizer, remove that finalizer
+# to let the deletion finish.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
