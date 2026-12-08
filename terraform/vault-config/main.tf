@@ -7,6 +7,8 @@ module "vault" {
   poke_db_password           = var.poke_db_password
   minio_root_user            = var.minio_root_user
   minio_root_password        = var.minio_root_password
+  grafana_admin_user         = var.grafana_admin_user
+  grafana_admin_password     = var.grafana_admin_password
   github_app_id              = var.github_app_id
   github_app_installation_id = var.github_app_installation_id
   github_app_private_key     = var.github_app_private_key

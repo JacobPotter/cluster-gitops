@@ -9,7 +9,8 @@
 #
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
-# platform/minio and platform/argocd/files/notifications.yaml.
+# platform/minio, platform/argocd/files/notifications.yaml and
+# platform/grafana.
 
 locals {
   placeholder = "REPLACE_ME"
@@ -21,6 +22,11 @@ ephemeral "random_password" "poke_db" {
 }
 
 ephemeral "random_password" "minio_root" {
+  length  = 32
+  special = false
+}
+
+ephemeral "random_password" "grafana_admin" {
   length  = 32
   special = false
 }
@@ -60,6 +66,21 @@ resource "vault_kv_secret_v2" "minio" {
   data_json_wo = jsonencode({
     MINIO_ROOT_USER     = coalesce(var.minio_root_user, "minio-admin")
     MINIO_ROOT_PASSWORD = coalesce(var.minio_root_password, ephemeral.random_password.minio_root.result)
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "grafana" {
+  mount = vault_mount.kv.path
+  name  = "grafana"
+  data_json_wo = jsonencode({
+    "admin-user"     = coalesce(var.grafana_admin_user, "admin")
+    "admin-password" = coalesce(var.grafana_admin_password, ephemeral.random_password.grafana_admin.result)
   })
   data_json_wo_version = 1
 

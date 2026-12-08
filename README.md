@@ -44,8 +44,10 @@ cluster-gitops/
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
 │   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
 │   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
+│   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pool for the Gateway's LAN IP
 │   ├── minio/                               # MinIO S3 object storage
+│   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
 │   └── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
 ├── bootstrap/                               # App-of-Apps Helm chart
@@ -86,12 +88,17 @@ graph TD
     VaultPod --- PVC
   end
 
-  subgraph Workload_Namespaces [Namespaces: poke-db / minio / argocd]
+  subgraph Workload_Namespaces [Namespaces: poke-db / minio / argocd / monitoring]
     SA[ServiceAccount: poke-db-sa]
     VAuth[VaultAuth: poke-db-auth]
     VStaticSec[VaultStaticSecret: poke-db-api-secret]
     K8sSecret[Kubernetes Secret: api-secret]
     WorkloadPods[Deployment / Pods: api, postgres]
+    GrafanaSA[ServiceAccount: grafana]
+    GrafanaAuth[VaultAuth: grafana-auth]
+    GrafanaStaticSec[VaultStaticSecret: grafana-admin]
+    GrafanaSecret[Kubernetes Secret: grafana-admin]
+    GrafanaPod[Deployment / Pod: grafana]
   end
 
   VAuth -->|References| VConn
@@ -102,6 +109,13 @@ graph TD
   VSO -->|Reconciles & Creates| K8sSecret
   K8sSecret -->|Mounted / Consumed by| WorkloadPods
   VStaticSec -.->|rolloutRestartTargets triggers rollout| WorkloadPods
+  GrafanaAuth -->|Authenticates with| GrafanaSA
+  GrafanaAuth -->|Kubernetes Auth| VaultPod
+  GrafanaStaticSec -->|Uses Auth| GrafanaAuth
+  GrafanaStaticSec -->|Fetches KV-v2 Secret| VaultPod
+  VSO -->|Reconciles & Creates| GrafanaSecret
+  GrafanaSecret -->|Consumed by| GrafanaPod
+  GrafanaStaticSec -.->|rolloutRestartTargets triggers rollout| GrafanaPod
 ```
 
 ### Key Components
@@ -118,8 +132,8 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, and `argocd-notifications-controller` in `argocd`. Each role binds only that ServiceAccount.
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`).
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, and `grafana` in `monitoring`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, and `secret/data/grafana`).
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
 ### Bootstrap & Initialization Runbook
@@ -138,16 +152,21 @@ graph TD
 (`brew install hashicorp/tap/terraform`) for ephemeral values and write-only attributes:
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
-- `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`).
-- `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio` and
-  `argocd`, each bound to a single ServiceAccount.
-- `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio` and
-  `secret/argocd/notifications`. They are **seeded once**: Terraform writes a secret only when it creates it, so later
-  applies never overwrite values changed in Vault (see the rotation runbook below). Values are written through
-  write-only attributes and never stored in Terraform state, which is local and git-ignored.
+- `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`, and
+  `grafana-policy`, which can read only `secret/grafana`).
+- `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
+  `argocd`, and `grafana`, each bound to its designated ServiceAccount(s).
+- `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
+  `secret/argocd/notifications`, and `secret/grafana`. They are **seeded once**: Terraform writes each secret only
+  when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
+  Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
-Seed values come from `TF_VAR_*` variables (Ansible passes them from `secrets.yml`). Unset passwords are generated
-randomly; unset GitHub App fields are seeded as `REPLACE_ME`, to be replaced in Vault.
+Seed values can be supplied through `TF_VAR_*` variables; the Ansible bootstrap passes its configured inputs from
+`secrets.yml`. Unset PokeDB, MinIO, and Grafana passwords are generated randomly; Grafana's admin user defaults to
+`admin`. Unset GitHub App fields are seeded as `REPLACE_ME`, to be replaced in Vault.
+
+On an existing cluster, run `./scripts/apply-terraform.sh vault-config` before Grafana can start; it creates the
+`grafana` Vault role and policy and seeds `secret/grafana`, which VSO needs to synchronize the `grafana-admin` Secret.
 
 To apply by hand (port-forwards `svc/vault`, and `svc/minio` for the MinIO stack; reads the token from `VAULT_TOKEN` or
 `.vault-keys.json`; shows each plan before applying):
@@ -223,6 +242,24 @@ kubectl exec -i -n vault vault-0 -- vault kv put -mount=secret argocd/notificati
   github-privateKey=- < /path/to/private-key.pem
 ```
 
+##### D. Grafana Admin Credentials (`platform/grafana`)
+Grafana reads its admin credentials from `grafana-admin` in namespace `monitoring`, synchronized from `secret/grafana`.
+Update the Vault secret with:
+
+```bash
+vault kv put -mount=secret grafana \
+  admin-user="admin" \
+  admin-password="<new-strong-password>"
+```
+
+Grafana uses the environment-provided admin password only when initializing a fresh database. After rotating credentials
+on an existing installation, reset Grafana's stored password explicitly:
+
+```bash
+kubectl exec -n monitoring deployment/grafana -- \
+  grafana cli admin reset-admin-password "<new-strong-password>"
+```
+
 ---
 
 #### 3. Verifying Secret Synchronization
@@ -236,6 +273,7 @@ kubectl get vaultstaticsecrets -A
 # Expected output:
 # NAMESPACE   NAME                          DESTINATION SECRET            STATUS
 # argocd      argocd-notifications-secret   argocd-notifications-secret   SecretSynced
+# monitoring  grafana-admin                 grafana-admin                 SecretSynced
 # minio       minio-secret                  minio-secret                  SecretSynced
 # poke-db     poke-db-api-secret            api-secret                    SecretSynced
 # poke-db     poke-db-postgres-secret       postgres-secret               SecretSynced
@@ -301,6 +339,15 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
     | yq '.spec.template.spec.containers[0].command = ["/app/refresh-db", "-assets-only"]' | kubectl apply -f -
   ```
 
+### Monitoring (Grafana and Prometheus)
+Prometheus runs internally in `monitoring`, scrapes itself, kube-state-metrics, node-exporter, and annotated pods, and
+retains 15 days of metrics on an 8Gi PVC. Grafana uses a persistent 5Gi PVC and has Prometheus provisioned as its default
+data source at `http://prometheus-server`.
+
+- **Grafana LAN URL**: `http://grafana.pttr-dev-lab` (no public route).
+- **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
+- **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
+
 ### Open WebUI (Local AI Interface)
 Open WebUI provides a ChatGPT-compatible web interface connected to the host Ollama runtime.
 
@@ -365,6 +412,8 @@ kubectl apply -f bootstrap/root-app.yaml
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |
+| `prometheus` | `platform/prometheus` | `monitoring` | 0 |
+| `grafana` | `platform/grafana` | `monitoring` | 0 |
 | `poke-db-prod` | `apps/poke-db` + `values-prod.yaml` | `poke-db` | 1 |
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
