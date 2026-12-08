@@ -47,6 +47,16 @@ applications:
     namespace: minio
     syncWave: 0
 
+  - name: prometheus
+    path: platform/prometheus
+    namespace: monitoring
+    syncWave: 0
+
+  - name: grafana
+    path: platform/grafana
+    namespace: monitoring
+    syncWave: 0
+
   - name: poke-db-prod
     path: apps/poke-db
     namespace: poke-db

@@ -1,0 +1,42 @@
+grafana:
+  fullnameOverride: grafana
+  deploymentStrategy:
+    type: Recreate
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: true
+    size: 5Gi
+  grafana.ini:
+    server:
+      root_url: http://grafana.pttr-dev-lab
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          access: proxy
+          url: http://prometheus-server
+          isDefault: true
+
+routes:
+  backend:
+    name: grafana
+    port: 80
+  lan:
+    hosts:
+      - grafana.pttr-dev-lab
+
+vault:
+  role: grafana
+  serviceAccount: grafana
+  secrets:
+    - name: grafana-admin
+      path: grafana
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: grafana

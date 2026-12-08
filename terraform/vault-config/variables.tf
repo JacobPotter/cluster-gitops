@@ -28,6 +28,24 @@ variable "minio_root_password" {
   ephemeral   = true
 }
 
+variable "grafana_admin_user" {
+  description = "Initial Grafana admin user. \"admin\" when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "grafana_admin_password" {
+  description = "Initial Grafana admin password. Random when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
 variable "github_app_id" {
   description = "GitHub App ID for Argo CD notifications. Placeholder when null."
   type        = string

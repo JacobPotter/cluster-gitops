@@ -4,6 +4,7 @@ locals {
     "poke-db-policy" = "poke-db.hcl"
     "minio-policy"   = "minio.hcl"
     "argocd-policy"  = "argocd.hcl"
+    "grafana-policy" = "grafana.hcl"
   }
 }
 

@@ -5,6 +5,8 @@
     <content url="file://$MODULE_DIR$">
       <excludeFolder url="file://$MODULE_DIR$/terraform/modules/vault/.terraform" />
       <excludeFolder url="file://$MODULE_DIR$/terraform/vault-kms/.terraform" />
+      <excludeFolder url="file://$MODULE_DIR$/terraform/minio-config/.terraform" />
+      <excludeFolder url="file://$MODULE_DIR$/terraform/vault-config/.terraform" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

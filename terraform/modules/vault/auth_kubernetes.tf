@@ -29,6 +29,11 @@ locals {
       namespaces       = ["argocd"]
       policy           = "argocd-policy"
     }
+    "grafana" = {
+      service_accounts = ["grafana"]
+      namespaces       = ["monitoring"]
+      policy           = "grafana-policy"
+    }
   }
 }
 

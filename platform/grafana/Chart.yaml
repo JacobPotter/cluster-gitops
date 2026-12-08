@@ -1,0 +1,12 @@
+apiVersion: v2
+name: platform-grafana
+description: Grafana with persistent storage, Prometheus data source, and LAN HTTPRoute.
+type: application
+version: 0.1.0
+dependencies:
+  - name: grafana
+    version: 14.7.1
+    repository: https://grafana-community.github.io/helm-charts
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common
