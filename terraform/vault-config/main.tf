@@ -14,6 +14,11 @@ module "vault" {
   github_app_private_key     = var.github_app_private_key
   ghcr_username              = var.ghcr_username
   ghcr_token                 = var.ghcr_token
+
+  cert_manager_route53_access_key_id     = var.cert_manager_route53_access_key_id
+  cert_manager_route53_secret_access_key = var.cert_manager_route53_secret_access_key
+  ddns_route53_access_key_id             = var.ddns_route53_access_key_id
+  ddns_route53_secret_access_key         = var.ddns_route53_secret_access_key
 }
 
 output "kubernetes_auth_path" {

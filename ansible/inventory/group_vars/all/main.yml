@@ -22,7 +22,3 @@ k3s_config:
 repo_root: "{{ playbook_dir | dirname }}"
 kubeconfig_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/cluster-gitops.yaml"
 vault_keys_file: "{{ repo_root }}/.vault-keys.json"
-
-# Secrets that are not in Git (values come from secrets.yml).
-tls_secret_name: webwizardssoftware-tls
-tls_secret_namespace: default

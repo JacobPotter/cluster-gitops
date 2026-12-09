@@ -9,8 +9,8 @@
 #
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
-# apps/portfolio, platform/minio, platform/argocd/files/notifications.yaml and
-# platform/grafana.
+# apps/portfolio, platform/minio, platform/argocd/files/notifications.yaml,
+# platform/grafana, platform/cert-manager and platform/dns.
 
 locals {
   placeholder = "REPLACE_ME"
@@ -117,6 +117,40 @@ resource "vault_kv_secret_v2" "argocd_notifications" {
     "github-app-id"          = coalesce(var.github_app_id, local.placeholder)
     "github-installation-id" = coalesce(var.github_app_installation_id, local.placeholder)
     "github-privateKey"      = coalesce(var.github_app_private_key, local.placeholder)
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# Route53 access keys of the IAM users in terraform/dns, created out of band
+# with `aws iam create-access-key`. Without TF_VAR values, placeholders are
+# seeded and must be replaced in Vault; until then DNS-01 challenges
+# (cert-manager) and apex A updates (DDNS) fail with an auth error.
+resource "vault_kv_secret_v2" "cert_manager_route53" {
+  mount = vault_mount.kv.path
+  name  = "cert-manager/route53"
+  data_json_wo = jsonencode({
+    "access-key-id"     = coalesce(var.cert_manager_route53_access_key_id, local.placeholder)
+    "secret-access-key" = coalesce(var.cert_manager_route53_secret_access_key, local.placeholder)
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "ddns" {
+  mount = vault_mount.kv.path
+  name  = "dns/ddns"
+  data_json_wo = jsonencode({
+    "access-key-id"     = coalesce(var.ddns_route53_access_key_id, local.placeholder)
+    "secret-access-key" = coalesce(var.ddns_route53_secret_access_key, local.placeholder)
   })
   data_json_wo_version = 1
 

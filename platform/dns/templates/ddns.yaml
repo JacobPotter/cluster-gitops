@@ -1,0 +1,108 @@
+{{- if .Values.ddns.enabled }}
+{{- $records := list -}}
+{{- range .Values.ddns.records -}}
+{{- $name := required "ddns.records[].name is required" .name | lower | trimSuffix "." -}}
+{{- $zone := .zone | default $name | lower | trimSuffix "." -}}
+{{- if ne $name $zone -}}
+{{- fail (printf "ddns.records: %s is not the apex of %s; only apex A records are managed" $name $zone) -}}
+{{- end -}}
+{{- $records = append $records (printf "%s %s" $name $zone) -}}
+{{- end -}}
+{{- if not $records -}}
+{{- fail "ddns.records must list at least one apex" -}}
+{{- end -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.ddns.serviceAccount }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "ddns-updater") | nindent 4 }}
+# The pod never talks to the Kubernetes API; VSO requests tokens for this
+# ServiceAccount on its own.
+automountServiceAccountToken: false
+---
+{{ include "common.configmap" (dict "root" $ "name" "ddns-updater" "data" (dict "ddns.sh" (.Files.Get "files/ddns.sh"))) }}
+---
+{{ include "common.vault" (dict "root" $ "name" "ddns-updater" "vault" .Values.ddns.vault) }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ddns-updater
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "ddns-updater") | nindent 4 }}
+spec:
+  schedule: {{ .Values.ddns.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "common.labels" (dict "root" $ "name" "ddns-updater") | nindent 12 }}
+          annotations:
+            checksum/script: {{ .Files.Get "files/ddns.sh" | sha256sum }}
+        spec:
+          serviceAccountName: {{ .Values.ddns.serviceAccount }}
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ddns
+              image: {{ include "common.image" .Values.ddns.image }}
+              command: ["bash", "/scripts/ddns.sh"]
+              env:
+                - name: DDNS_RECORDS
+                  value: {{ join "\n" $records | quote }}
+                - name: DDNS_IP_URL
+                  value: {{ .Values.ddns.ipUrl | quote }}
+                - name: DDNS_TTL
+                  value: {{ .Values.ddns.ttl | quote }}
+                - name: AWS_DEFAULT_REGION
+                  value: us-east-1
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: ddns-route53
+                      key: access-key-id
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: ddns-route53
+                      key: secret-access-key
+                # Read-only root filesystem: the aws CLI writes its cache under HOME.
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                {{- toYaml .Values.ddns.resources | nindent 16 }}
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: ddns-updater
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+{{- end }}

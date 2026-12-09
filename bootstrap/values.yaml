@@ -26,6 +26,12 @@ applications:
     namespace: vault
     syncWave: -2
 
+  - name: cert-manager
+    path: platform/cert-manager
+    namespace: cert-manager
+    syncWave: -2
+    serverSideApply: true   # Large CRDs; avoids the client-side apply annotation limit.
+
   - name: vault
     path: platform/vault
     namespace: vault

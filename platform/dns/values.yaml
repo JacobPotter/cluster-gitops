@@ -44,3 +44,40 @@ k8sGateway:
   # Zone answered from HTTPRoute hostnames; Blocky forwards it to k8s-gateway.
   domain: pttr-dev-lab
   ttl: 60
+
+# Route53 DDNS (replaces DuckDNS): every 5 minutes, UPSERT the apex A record of
+# each zone to the public IP when it changed. Subdomains are CNAMEs to their
+# apex (terraform/dns), so only apexes are listed here; the chart and the
+# ddns-updater IAM policy both refuse anything else.
+ddns:
+  enabled: true
+  schedule: "*/5 * * * *"
+  image:
+    repository: amazon/aws-cli
+    tag: 2.43.5
+  ipUrl: https://checkip.amazonaws.com
+  # TTL only for an apex record that does not exist yet.
+  ttl: 300
+  # Must match `terraform -chdir=terraform/dns output ddns_records`.
+  records:
+    - name: webwizardssoftware.com
+      zone: webwizardssoftware.com
+    # Add once the registered zone is adopted (personal_domain_zone_id in
+    # terraform/dns, docs/route53-cutover.md); until then the job would fail on it.
+    # - name: jacobpotter.io
+    #   zone: jacobpotter.io
+  serviceAccount: ddns-updater
+  # Vault dns/ddns -> Secret ddns-route53 (access-key-id, secret-access-key).
+  vault:
+    role: ddns
+    serviceAccount: ddns-updater
+    secrets:
+      - name: ddns-route53
+        path: dns/ddns
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

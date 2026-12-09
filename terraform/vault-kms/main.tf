@@ -1,7 +1,7 @@
 resource "aws_kms_key" "vault_auto_unseal" {
   description             = "KMS key for HashiCorp Vault auto-unseal"
   deletion_window_in_days = 30
-  enable_key_rotation     = false
+  enable_key_rotation     = true
 
   lifecycle {
     prevent_destroy = true
