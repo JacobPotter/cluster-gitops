@@ -6,12 +6,38 @@ web:
     repository: ghcr.io/jacobpotter/jacobpotter-portfolio
     tag: latest
     pullPolicy: Always
+  # The GHCR package is private; the pull secret is synced from Vault (see vault below).
+  imagePullSecrets:
+    - ghcr-pull
   resources:
     requests:
       cpu: 10m
       memory: 32Mi
     limits:
       memory: 128Mi
+
+# GHCR pull credentials. Vault KV secret/portfolio/ghcr holds `username` and
+# `token` (a GitHub PAT with only read:packages); VSO renders them into a
+# kubernetes.io/dockerconfigjson Secret. The ServiceAccount is used only for
+# Vault authentication, not by the web pod.
+serviceAccountName: portfolio-sa
+
+vault:
+  role: portfolio
+  serviceAccount: portfolio-sa
+  secrets:
+    - name: ghcr-pull
+      path: portfolio/ghcr
+      type: kubernetes.io/dockerconfigjson
+      transformation:
+        excludeRaw: true
+        excludes:
+          - .*
+        templates:
+          .dockerconfigjson:
+            text: |-
+              {{- $auth := printf "%s:%s" .Secrets.username .Secrets.token | b64enc -}}
+              {"auths":{"ghcr.io":{"auth":"{{ $auth }}"}}}
 
 routes:
   backend:

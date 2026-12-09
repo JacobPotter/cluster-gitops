@@ -72,3 +72,21 @@ variable "github_app_private_key" {
   sensitive   = true
   ephemeral   = true
 }
+
+variable "ghcr_username" {
+  description = "GitHub username for pulling the private portfolio image from GHCR. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "ghcr_token" {
+  description = "GitHub PAT (read:packages only) for pulling the private portfolio image from GHCR. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}

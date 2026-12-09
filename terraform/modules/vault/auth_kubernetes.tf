@@ -34,6 +34,11 @@ locals {
       namespaces       = ["monitoring"]
       policy           = "grafana-policy"
     }
+    "portfolio" = {
+      service_accounts = ["portfolio-sa"]
+      namespaces       = ["portfolio"]
+      policy           = "portfolio-policy"
+    }
   }
 }
 

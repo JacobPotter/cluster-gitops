@@ -12,6 +12,8 @@ vault:
     - name: <VaultStaticSecret name>
       path: <kv-v2 path>
       destination: <k8s Secret name>   # defaults to name
+      type: <k8s Secret type>          # optional, e.g. kubernetes.io/dockerconfigjson
+      transformation: <raw VSO destination.transformation>   # optional
       mount: secret
       rolloutRestartTargets: [{kind: Deployment, name: api}]
 */}}
@@ -50,6 +52,13 @@ spec:
     name: {{ .destination | default .name }}
     create: true
     overwrite: true
+    {{- with .type }}
+    type: {{ . }}
+    {{- end }}
+    {{- with .transformation }}
+    transformation:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   {{- with .rolloutRestartTargets }}
   rolloutRestartTargets:
     {{- toYaml . | nindent 4 }}
