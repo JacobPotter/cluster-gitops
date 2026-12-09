@@ -1,81 +1,31 @@
-{{- define "poke-db.postgres" -}}
-{{- $image := include "common.image" .Values.postgres.image -}}
-image:
-  {{- toYaml .Values.postgres.image | nindent 2 }}
-strategy:
-  type: Recreate
-serviceAccountName: {{ .Values.serviceAccountName }}
-podSecurityContext:
-  fsGroup: 999
-  appArmorProfile:
-    type: Unconfined
-  seccompProfile:
-    type: Unconfined
-terminationGracePeriodSeconds: 60
-initContainers:
-  - name: clear-stale-pid
-    image: {{ $image }}
-    command: ["sh", "-c", "rm -f /var/lib/postgresql/data/pgdata_prod/postmaster.pid"]
-    volumeMounts:
-      - name: postgres-storage
-        mountPath: /var/lib/postgresql/data
-command:
-  - bash
-  - -c
-  - 'docker-entrypoint.sh postgres & pid=$!; trap "kill -INT $pid" INT TERM; wait $pid'
-securityContext:
-  runAsUser: 999
-  runAsGroup: 999
-  allowPrivilegeEscalation: true
-  capabilities:
-    add:
-      - SYS_PTRACE
-      - KILL
-ports:
-  - containerPort: 5432
-env:
-  - name: PGDATA
-    value: /var/lib/postgresql/data/pgdata_prod
-  {{- range $key := list "POSTGRES_DB" "POSTGRES_USER" }}
-  - name: {{ $key }}
-    valueFrom:
-      configMapKeyRef:
-        name: postgres-config
-        key: {{ $key }}
-  {{- end }}
-  - name: POSTGRES_PASSWORD
-    valueFrom:
-      secretKeyRef:
-        name: postgres-secret
-        key: POSTGRES_PASSWORD
-persistence:
-  claimName: postgres-pvc
-  volumeName: postgres-storage
-  mountPath: /var/lib/postgresql/data
-  size: {{ .Values.postgres.storageSize }}
-startupProbe:
-  exec:
-    command: ["pg_isready", "-U", "postgres", "-d", "postgres"]
-  initialDelaySeconds: 30
-  periodSeconds: 5
-  timeoutSeconds: 3
-  failureThreshold: 60
-readinessProbe:
-  exec:
-    command: ["pg_isready", "-U", "postgres", "-d", "postgres"]
-  initialDelaySeconds: 5
-  periodSeconds: 5
-  timeoutSeconds: 3
-livenessProbe:
-  exec:
-    command: ["pg_isready", "-U", "postgres", "-d", "postgres"]
-  periodSeconds: 10
-  timeoutSeconds: 3
-service:
-  ports:
-    - port: 5432
-      targetPort: 5432
-{{- end -}}
-{{ include "common.configmap" (dict "root" $ "name" "postgres-config" "data" .Values.postgres.config) }}
----
-{{ include "common.workload" (dict "root" $ "name" "postgres" "spec" (include "poke-db.postgres" . | fromYaml)) }}
+{{- /*
+CloudNativePG Cluster (operator: platform/cloudnative-pg). Services:
+postgres-rw (primary, writes), postgres-ro (replicas only), postgres-r (any
+instance). Credentials come from Vault via the postgres-superuser and
+postgres-app basic-auth Secrets (see vault.secrets).
+*/ -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "postgres") | nindent 4 }}
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageName: {{ include "common.image" .Values.postgres.image }}
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: postgres-superuser
+  bootstrap:
+    initdb:
+      database: {{ .Values.postgres.database }}
+      owner: {{ .Values.postgres.owner }}
+      secret:
+        name: postgres-app
+  postgresql:
+    parameters:
+      {{- toYaml .Values.postgres.parameters | nindent 6 }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  storage:
+    size: {{ .Values.postgres.storageSize }}

@@ -11,6 +11,11 @@
 namespace:
   manage: true
 
+# A single Postgres instance per preview: a replica only adds failover, which
+# short-lived previews do not need, and would double the database footprint.
+postgres:
+  instances: 1
+
 routes:
   # Previews are served over plain HTTP: the gateway certificate covers only
   # *.webwizardssoftware.com, and a wildcard matches one label, so

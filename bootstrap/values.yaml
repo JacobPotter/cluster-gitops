@@ -26,6 +26,12 @@ applications:
     namespace: vault
     syncWave: -2
 
+  - name: cloudnative-pg
+    path: platform/cloudnative-pg
+    namespace: cnpg-system
+    syncWave: -2
+    serverSideApply: true   # CNPG CRDs exceed the client-side apply annotation limit.
+
   - name: vault
     path: platform/vault
     namespace: vault

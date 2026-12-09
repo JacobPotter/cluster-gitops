@@ -14,9 +14,10 @@ api:
     tag: latest
     pullPolicy: Always
   config:
-    DB_HOST: postgres
-    DB_NAME: postgres
-    DB_USER: postgres
+    # CloudNativePG primary service; owner role of the app database.
+    DB_HOST: postgres-rw
+    DB_NAME: poke
+    DB_USER: poke
     # Response cache (templates/redis.yaml); workers flush it after each job phase.
     REDIS_ADDR: redis:6379
 
@@ -26,14 +27,28 @@ frontend:
     tag: latest
     pullPolicy: Always
 
+# CloudNativePG Cluster (templates/postgres.yaml). The image also provides
+# pg_isready for the wait-for-postgres init containers.
 postgres:
   image:
-    repository: postgres
+    repository: ghcr.io/cloudnative-pg/postgresql
     tag: "16"
-  config:
-    POSTGRES_DB: postgres
-    POSTGRES_USER: postgres
+  # One primary plus one streaming replica; CNPG promotes the replica on failure.
+  instances: 2
+  database: poke
+  owner: poke
+  # Per instance; each instance gets its own PVC.
   storageSize: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  # CNPG requires string values.
+  parameters:
+    shared_buffers: 32MB
+    max_connections: "50"
 
 # Redis response cache for the API (JacobPotter/poke-db#40).
 redis:
@@ -110,12 +125,33 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: api
-    - name: poke-db-postgres-secret
+    # CNPG superuser and app owner credentials as basic-auth Secrets. CNPG
+    # updates role passwords when these change, so no restart targets.
+    - name: poke-db-postgres-superuser
       path: poke-db/postgres
-      destination: postgres-secret
-      rolloutRestartTargets:
-        - kind: Deployment
-          name: postgres
+      destination: postgres-superuser
+      type: kubernetes.io/basic-auth
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          username:
+            text: postgres
+          password:
+            text: '{{ get .Secrets "POSTGRES_PASSWORD" }}'
+    # Same DB_PASSWORD as api-secret, so the app role always matches the API.
+    - name: poke-db-postgres-app
+      path: poke-db/api
+      destination: postgres-app
+      type: kubernetes.io/basic-auth
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          username:
+            text: poke
+          password:
+            text: '{{ get .Secrets "DB_PASSWORD" }}'
     # MinIO service user poke-db-worker (terraform/minio-config): S3 access to
     # poke-assets for the API and ingestion workers. Must match assets.secretName.
     - name: poke-db-minio-secret

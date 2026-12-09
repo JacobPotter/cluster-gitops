@@ -31,10 +31,11 @@ cluster-gitops/
 │       └── templates/
 │           ├── api.yaml                     # API ConfigMap, Deployment, Service
 │           ├── frontend.yaml                # Frontend Deployment and Service (nginx)
-│           ├── postgres.yaml                # Postgres ConfigMap, PVC, Deployment, Service
+│           ├── postgres.yaml                # CloudNativePG Cluster (prod: primary + replica; previews: 1)
 │           ├── httproutes.yaml              # Envoy Gateway HTTPRoutes
-│           ├── refresh-db-cronjob.yaml      # Nightly PokeAPI refresh (CronJob)
-│           ├── refresh-db-seed-hook.yaml    # Argo CD PostSync hook: seeds empty databases
+│           ├── dispatcher-cronjob.yaml      # Scheduled PokeAPI refresh dispatcher (CronJob)
+│           ├── dispatcher-seed-hook.yaml    # Argo CD PostSync hook: seeds empty databases
+│           ├── worker.yaml                  # Ingestion worker Deployment
 │           ├── serviceaccount.yaml          # ServiceAccount (poke-db-sa)
 │           └── vault.yaml                   # VaultAuth + VaultStaticSecrets for API and Postgres
 ├── platform/                                # Cluster-wide platform infrastructure (Helm charts)
@@ -42,6 +43,7 @@ cluster-gitops/
 │   │   ├── files/health/*.lua               # Custom health checks, one per <group>_<Kind>
 │   │   ├── files/notifications.yaml         # Notification services, triggers, templates
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
+│   ├── cloudnative-pg/                      # Umbrella: cloudnative-pg operator + CRDs (namespace cnpg-system)
 │   ├── dns/                                 # LAN DNS: Blocky (ad blocking) + k8s_gateway for *.pttr-dev-lab
 │   │   ├── values.yaml                      # Blocky config (upstreams, lists), k8s_gateway image and zone
 │   │   └── templates/                       # blocky.yaml, k8s-gateway.yaml (narrow RBAC)
@@ -96,7 +98,7 @@ graph TD
     VAuth[VaultAuth: poke-db-auth]
     VStaticSec[VaultStaticSecret: poke-db-api-secret]
     K8sSecret[Kubernetes Secret: api-secret]
-    WorkloadPods[Deployment / Pods: api, postgres]
+    WorkloadPods[Pods: api, worker, CNPG Cluster postgres]
     GrafanaSA[ServiceAccount: grafana]
     GrafanaAuth[VaultAuth: grafana-auth]
     GrafanaStaticSec[VaultStaticSecret: grafana-admin]
@@ -226,7 +228,7 @@ kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/postgres
 kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/api \
   DB_PASSWORD="<new-api-db-password>"
 ```
-*Note: Because `apps/poke-db/values.yaml` declares `rolloutRestartTargets` for `Deployment/api` and `Deployment/postgres`, updating these secrets will automatically trigger zero-downtime rolling updates of both workloads.*
+*Note: VSO also writes these values into the `postgres-superuser` and `postgres-app` basic-auth Secrets (users `postgres` and `poke`) read by the CloudNativePG `Cluster`. CNPG updates the role passwords itself, so no Postgres pods restart. `poke-db-api-secret` still declares `rolloutRestartTargets` for `Deployment/api`, so the API rolls out with the new `DB_PASSWORD`.*
 
 ##### B. MinIO Object Storage Secrets (`platform/minio`)
 MinIO root credentials configure admin authentication for the S3 API and web console.
@@ -282,7 +284,8 @@ kubectl get vaultstaticsecrets -A
 # monitoring  grafana-admin                 grafana-admin                 SecretSynced
 # minio       minio-secret                  minio-secret                  SecretSynced
 # poke-db     poke-db-api-secret            api-secret                    SecretSynced
-# poke-db     poke-db-postgres-secret       postgres-secret               SecretSynced
+# poke-db     poke-db-postgres-app          postgres-app                  SecretSynced
+# poke-db     poke-db-postgres-superuser    postgres-superuser            SecretSynced
 
 # 2. Inspect detailed status or troubleshooting logs
 kubectl describe vaultstaticsecret poke-db-api-secret -n poke-db
@@ -361,6 +364,26 @@ data source at `http://prometheus-server`.
 - **Grafana LAN URL**: `http://grafana.pttr-dev-lab` (no public route).
 - **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
 - **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
+
+### PokeDB Postgres (CloudNativePG)
+The `cloudnative-pg` operator (`platform/cloudnative-pg`) manages the PokeDB database. `apps/poke-db/templates/postgres.yaml`
+renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke`):
+
+- **Production**: 2 instances, a primary and a streaming replica. CNPG promotes the replica if the primary fails.
+  Both run on the single k3s node, so this protects against pod failure, not node or disk loss.
+- **Previews**: 1 instance (`values-preview.yaml`).
+- **Footprint**: `50m` CPU and `128Mi` memory requested per instance, `256Mi` memory limit, `shared_buffers: 32MB`,
+  `max_connections: 50` (`postgres.resources` and `postgres.parameters` in values).
+- **Services**: `postgres-rw` (primary; used by the API, worker and dispatcher), `postgres-ro` (replicas only), `postgres-r`
+  (any instance).
+- **Cutover from the old Deployment**: the first sync drops the old Postgres volume and the PostSync seed hook reseeds
+  the empty database from PokeAPI, so the API has no data until seeding finishes. Sync at a quiet time.
+
+```bash
+kubectl get cluster -n poke-db                 # instances ready, current primary
+kubectl get pods -n poke-db -L role            # one primary, one replica
+kubectl logs -n cnpg-system deploy/cloudnative-pg
+```
 
 ### Open WebUI (Local AI Interface)
 Open WebUI provides a ChatGPT-compatible web interface connected to the host Ollama runtime.
@@ -507,6 +530,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `metallb` | `platform/metallb` | `metallb-system` | -4 |
 | `envoy-gateway` (server-side apply) | `platform/envoy-gateway` | `envoy-gateway-system` | -3 |
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
+| `cloudnative-pg` (server-side apply) | `platform/cloudnative-pg` | `cnpg-system` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
