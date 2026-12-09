@@ -1,0 +1,44 @@
+# Scheduled PokeAPI sync via the task dispatcher (JacobPotter/poke-db#66).
+# Publishes sync tasks to stream:poke:tasks; the worker Deployment consumes them.
+# Suspended by default until the cutover from refresh-db (JacobPotter/poke-db#142).
+# Trigger a one-off run:
+#   kubectl create job --from=cronjob/dispatcher dispatcher-manual -n <namespace>
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dispatcher
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "dispatcher") | nindent 4 }}
+spec:
+  schedule: {{ .Values.dispatcher.schedule | quote }}
+  timeZone: {{ .Values.dispatcher.timeZone }}
+  suspend: {{ .Values.dispatcher.suspend }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "common.labels" (dict "root" $ "name" "dispatcher") | nindent 12 }}
+        spec:
+          serviceAccountName: {{ .Values.serviceAccountName }}
+          restartPolicy: OnFailure
+          containers:
+            - name: dispatcher
+              image: {{ include "common.image" .Values.api.image }}
+              imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+              command: ["/app/dispatcher"]
+              args:
+                {{- toYaml .Values.dispatcher.args | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: api-config
+              {{- with .Values.dispatcher.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}

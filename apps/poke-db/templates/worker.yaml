@@ -1,0 +1,59 @@
+{{- /*
+Ingestion worker pool (JacobPotter/poke-db#72). Consumes stream:poke:tasks in
+group poke-ingest-group, writes to Postgres, mirrors assets into MinIO and
+dead-letters failed tasks to stream:poke:tasks:dlq. Pods use their hostname as
+the consumer name; abandoned deliveries are reclaimed by surviving replicas.
+*/ -}}
+{{- define "poke-db.worker" -}}
+image:
+  {{- toYaml .Values.api.image | nindent 2 }}
+replicas: {{ .Values.worker.replicas }}
+serviceAccountName: {{ .Values.serviceAccountName }}
+# Lets in-flight tasks drain (WORKER_DRAIN_TIMEOUT) before SIGKILL.
+terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+command: ["/app/worker"]
+initContainers:
+  - name: wait-for-postgres
+    image: {{ include "common.image" .Values.postgres.image }}
+    command: ["sh", "-c", "until pg_isready -h \"$DB_HOST\" -U \"$DB_USER\"; do sleep 2; done"]
+    envFrom:
+      - configMapRef:
+          name: api-config
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8082"
+  prometheus.io/path: "/metrics"
+ports:
+  - name: metrics
+    containerPort: 8082
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: 8082
+  initialDelaySeconds: 5
+  periodSeconds: 10
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8082
+  initialDelaySeconds: 15
+  periodSeconds: 20
+  failureThreshold: 6
+envFrom:
+  - configMapRef:
+      name: api-config
+  - configMapRef:
+      name: worker-config
+env:
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: api-secret
+        key: DB_PASSWORD
+  {{- include "poke-db.s3Env" (dict "root" $ "optional" true) | trim | nindent 2 }}
+resources:
+  {{- toYaml .Values.worker.resources | nindent 2 }}
+{{- end -}}
+{{ include "common.configmap" (dict "root" $ "name" "worker-config" "data" .Values.worker.config) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "worker" "spec" (include "poke-db.worker" . | fromYaml)) }}
