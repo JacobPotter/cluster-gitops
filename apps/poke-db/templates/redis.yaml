@@ -1,8 +1,13 @@
 {{- /*
 Redis response cache for the PokeDB API (cache-aside, keys under poke:*).
 The API and refresh-db read REDIS_ADDR from api-config; refresh-db flushes
-poke:* after each successful refresh. Data is a cache, so losing it is safe:
-append-only persistence just avoids a cold cache after a restart.
+poke:* after each successful refresh. Cached responses are disposable and all
+carry a TTL: when memory is full, cache writes fail and the API falls back to
+the database.
+
+The same instance also holds the ingestion task stream (stream:poke:tasks,
+consumer group poke-ingest-group). The stream is not disposable, so eviction is
+disabled (noeviction) and append-only persistence stays on.
 */ -}}
 {{- define "poke-db.redis" -}}
 image:
@@ -15,7 +20,7 @@ args:
   - --maxmemory
   - {{ .Values.redis.maxMemory | quote }}
   - --maxmemory-policy
-  - allkeys-lru
+  - noeviction
 ports:
   - name: redis
     containerPort: 6379
