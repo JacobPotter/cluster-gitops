@@ -1,14 +1,11 @@
-# Seeds a fresh environment after each Argo CD sync. Skips when data already
-# exists (-if-empty), so routine syncs are cheap. Nightly refreshes are done by
-# the refresh-db CronJob. A seeded database whose assets were never mirrored
-# (e.g. restored from a dump) can be backfilled with a one-off Job running
-# /app/refresh-db -assets-only.
+# Seeds a fresh environment after each Argo CD sync. Skips when types and
+# species already exist; the worker pool consumes the dependency-ordered tasks.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: refresh-db-seed
+  name: dispatcher-seed
   labels:
-    {{- include "common.labels" (dict "root" $ "name" "refresh-db-seed") | nindent 4 }}
+    {{- include "common.labels" (dict "root" $ "name" "dispatcher-seed") | nindent 4 }}
   annotations:
     argocd.argoproj.io/hook: PostSync
     # HookSucceeded deletes the Job once it succeeds. A completed hook that is
@@ -22,7 +19,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "common.labels" (dict "root" $ "name" "refresh-db-seed") | nindent 8 }}
+        {{- include "common.labels" (dict "root" $ "name" "dispatcher-seed") | nindent 8 }}
     spec:
       serviceAccountName: {{ .Values.serviceAccountName }}
       restartPolicy: OnFailure
@@ -35,15 +32,13 @@ spec:
             - configMapRef:
                 name: api-config
       containers:
-        - name: refresh-db
+        - name: dispatcher
           image: {{ include "common.image" .Values.api.image }}
           imagePullPolicy: {{ .Values.api.image.pullPolicy }}
-          command: ["/app/refresh-db", "-if-empty"]
+          command: ["/app/dispatcher"]
+          args: ["--all", "--wait", "--if-empty"]
           envFrom:
             - configMapRef:
                 name: api-config
             - secretRef:
                 name: api-secret
-          # Assets (sprites, artwork, cries) are mirrored into MinIO; required.
-          env:
-            {{- include "poke-db.s3Env" (dict "root" $) | trim | nindent 12 }}

@@ -1,6 +1,6 @@
 # Scheduled PokeAPI sync via the task dispatcher (JacobPotter/poke-db#66).
 # Publishes sync tasks to stream:poke:tasks; the worker Deployment consumes them.
-# Suspended by default until the cutover from refresh-db (JacobPotter/poke-db#142).
+# Waits for every dependency phase and replaces refresh-db (JacobPotter/poke-db#142).
 # Trigger a one-off run:
 #   kubectl create job --from=cronjob/dispatcher dispatcher-manual -n <namespace>
 apiVersion: batch/v1
@@ -20,7 +20,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
-      activeDeadlineSeconds: 1800
+      activeDeadlineSeconds: 7200
       template:
         metadata:
           labels:
