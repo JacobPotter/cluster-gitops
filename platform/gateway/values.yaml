@@ -10,3 +10,4 @@ tlsSecretName: webwizardssoftware-tls
 httpsRedirectHosts:
   - argo.webwizardssoftware.com
   - poke-db.webwizardssoftware.com
+  - portfolio.webwizardssoftware.com

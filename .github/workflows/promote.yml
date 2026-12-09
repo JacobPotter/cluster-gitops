@@ -1,8 +1,12 @@
 name: Promote to Production
 
+# Events:
+#   promote       client_payload: {app, short_sha, images: {<component>: <repo:tag>}}
+#                 Sets .<component>.image.tag in apps/<app>/values-prod.yaml.
+#   promote-prod  Legacy poke-db payload: {short_sha, api_image, frontend_image}.
 on:
   repository_dispatch:
-    types: [promote-prod]
+    types: [promote, promote-prod]
 
 jobs:
   promote:
@@ -18,24 +22,61 @@ jobs:
           ref: main
 
       - name: Update Prod Image Tags
+        id: update
         env:
+          EVENT_TYPE: ${{ github.event.action }}
+          PAYLOAD_APP: ${{ github.event.client_payload.app }}
+          PAYLOAD_IMAGES: ${{ toJSON(github.event.client_payload.images) }}
           API_IMAGE: ${{ github.event.client_payload.api_image }}
           FRONTEND_IMAGE: ${{ github.event.client_payload.frontend_image }}
         run: |
-          # Payload images are full references (repo:tag); values-prod.yaml only pins tags.
-          export API_TAG="${API_IMAGE##*:}" FRONTEND_TAG="${FRONTEND_IMAGE##*:}"
-          if [ -z "$API_TAG" ] || [ -z "$FRONTEND_TAG" ]; then
-            echo "Missing image tag in payload" >&2; exit 1
+          set -euo pipefail
+          if [ "$EVENT_TYPE" = "promote-prod" ]; then
+            APP=poke-db
+            IMAGES="$(jq -cn --arg api "$API_IMAGE" --arg frontend "$FRONTEND_IMAGE" '{api: $api, frontend: $frontend}')"
+          else
+            APP="$PAYLOAD_APP"
+            IMAGES="$PAYLOAD_IMAGES"
           fi
-          yq -i '.api.image.tag = strenv(API_TAG) | .frontend.image.tag = strenv(FRONTEND_TAG)' apps/poke-db/values-prod.yaml
-          cat apps/poke-db/values-prod.yaml
+
+          if ! [[ "$APP" =~ ^[a-z0-9-]+$ ]]; then
+            echo "Invalid app name: '$APP'" >&2; exit 1
+          fi
+          VALUES="apps/$APP/values-prod.yaml"
+          if [ ! -f "$VALUES" ]; then
+            echo "Missing $VALUES" >&2; exit 1
+          fi
+          if ! jq -e 'type == "object" and length > 0' <<<"$IMAGES" >/dev/null; then
+            echo "Payload images must be a non-empty object" >&2; exit 1
+          fi
+
+          # Payload images are full references (repo:tag); values-prod.yaml only pins tags.
+          while IFS=$'\t' read -r COMPONENT IMAGE; do
+            if ! [[ "$COMPONENT" =~ ^[a-z0-9-]+$ ]]; then
+              echo "Invalid component name: '$COMPONENT'" >&2; exit 1
+            fi
+            export COMPONENT TAG="${IMAGE##*:}"
+            if [ -z "$TAG" ] || [ "$TAG" = "$IMAGE" ]; then
+              echo "Missing image tag for $COMPONENT" >&2; exit 1
+            fi
+            if [ "$(yq '.[strenv(COMPONENT)].image | has("tag")' "$VALUES")" != "true" ]; then
+              echo "$VALUES has no $COMPONENT.image.tag" >&2; exit 1
+            fi
+            yq -i '.[strenv(COMPONENT)].image.tag = strenv(TAG)' "$VALUES"
+          done < <(jq -r 'to_entries[] | [.key, (.value | tostring)] | @tsv' <<<"$IMAGES")
+
+          cat "$VALUES"
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
 
       - name: Commit and Push
+        env:
+          APP: ${{ steps.update.outputs.app }}
+          SHORT_SHA: ${{ github.event.client_payload.short_sha }}
         run: |
           if git diff --quiet; then echo "No changes"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(deploy): prod -> sha-${{ github.event.client_payload.short_sha }}"
+          git commit -am "chore(deploy): $APP prod -> sha-$SHORT_SHA"
           for attempt in 1 2 3; do
             if git push origin main; then exit 0; fi
             echo "Push rejected (attempt $attempt), rebasing onto latest main"

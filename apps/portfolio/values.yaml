@@ -1,0 +1,22 @@
+# Shared defaults for the portfolio site.
+# Environment files: values-prod.yaml (CI-managed image tag).
+
+web:
+  image:
+    repository: ghcr.io/jacobpotter/jacobpotter-portfolio
+    tag: latest
+    pullPolicy: Always
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+routes:
+  backend:
+    name: web
+    port: 80
+  public:
+    hosts:
+      - portfolio.webwizardssoftware.com
