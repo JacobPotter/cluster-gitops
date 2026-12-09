@@ -17,8 +17,7 @@ api:
     DB_HOST: postgres
     DB_NAME: postgres
     DB_USER: postgres
-    # Response cache (templates/redis.yaml). Also read by refresh-db, which
-    # flushes cached responses after each refresh.
+    # Response cache (templates/redis.yaml); workers flush it after each job phase.
     REDIS_ADDR: redis:6379
 
 frontend:
@@ -54,18 +53,13 @@ assets:
   # expires after 7 days.
   prefix: ""
 
-refreshDb:
+# Task dispatcher CronJob (JacobPotter/poke-db#66, #142). Publishes dependency-
+# ordered sync tasks and waits for each phase to drain before proceeding.
+dispatcher:
+  suspend: false
   schedule: "0 0 * * *"
   timeZone: Etc/UTC
-
-# Task dispatcher CronJob (JacobPotter/poke-db#66). Publishes sync tasks to the
-# Redis stream for the worker pool. Suspended until refresh-db is retired
-# (JacobPotter/poke-db#142); refresh-db remains the nightly ingestion path.
-dispatcher:
-  suspend: true
-  schedule: "0 1 * * *"
-  timeZone: Etc/UTC
-  args: ["--all"]
+  args: ["--all", "--wait"]
   resources:
     requests:
       cpu: 50m
@@ -123,7 +117,7 @@ vault:
         - kind: Deployment
           name: postgres
     # MinIO service user poke-db-worker (terraform/minio-config): S3 access to
-    # poke-assets for the API and refresh-db. Must match assets.secretName.
+    # poke-assets for the API and ingestion workers. Must match assets.secretName.
     - name: poke-db-minio-secret
       path: poke-db/minio
       destination: poke-db-minio-secret
