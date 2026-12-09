@@ -25,6 +25,12 @@ resource "github_repository_ruleset" "default_branch" {
     non_fast_forward        = true
     required_linear_history = true
 
+    # PR-only, explicitly: no approvals required in this solo repo. The deploy
+    # App's bypass still lets promote.yml push directly.
+    pull_request {
+      required_approving_review_count = 0
+    }
+
     required_status_checks {
       strict_required_status_checks_policy = false
 

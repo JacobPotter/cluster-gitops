@@ -22,3 +22,7 @@ k3s_config:
 repo_root: "{{ playbook_dir | dirname }}"
 kubeconfig_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/cluster-gitops.yaml"
 vault_keys_file: "{{ repo_root }}/.vault-keys.json"
+
+# Static TLS Secret used until the cert-manager cutover is complete.
+tls_secret_name: webwizardssoftware-tls
+tls_secret_namespace: default

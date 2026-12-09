@@ -43,10 +43,8 @@ routes:
   backend:
     name: web
     port: 80
-  # jacobpotter.io is the personal domain (terraform/dns var.personal_domain);
-  # keep it in sync with platform/gateway values (certificate, redirects).
+  # Add the personal-domain hosts in the certificate cutover commit; see
+  # docs/route53-cutover.md §9.
   public:
     hosts:
       - portfolio.webwizardssoftware.com
-      - jacobpotter.io
-      - www.jacobpotter.io

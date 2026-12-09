@@ -26,7 +26,8 @@ clusterIssuers:
   # Optional ACME account contact; omitted when empty.
   email: ""
   route53:
-    region: us-east-1
+    # Route53 is global; use the same provider region as terraform/dns.
+    region: us-east-2
     secretName: route53-credentials
     accessKeyIDKey: access-key-id
     secretAccessKeyKey: secret-access-key

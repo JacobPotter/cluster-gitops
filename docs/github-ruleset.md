@@ -5,10 +5,13 @@
 | Rule | Value |
 |---|---|
 | Target | `~DEFAULT_BRANCH` (`main`) |
+| Pull request | required, 0 approvals (solo repo); direct pushes are blocked explicitly, not only because they lack checks |
 | Required status checks | `validate`, `ansible`, `terraform` (the job names in `.github/workflows/validate.yml`), reported by GitHub Actions (integration `15368`); not strict (the branch doesn't need to be up to date) |
 | Linear history | required (merge with squash or rebase only) |
 | Force-push / deletion | blocked |
-| Bypass actor | the deploy GitHub App (`deploy_app_id`, default `5647675`), `always` |
+| Bypass actor | the deploy GitHub App (`deploy_app_id`, default `5647675`), `always` (covers the pull request and status check rules for promote pushes) |
+
+The required checks are pinned to the GitHub Actions app (`checks_integration_id = 15368`), so only GitHub Actions can satisfy them. If you move a check to another CI provider, change `checks_integration_id` as well, or every PR waits for a check that can never pass.
 
 `.github/workflows/promote.yml` pushes the `chore(deploy)` image bumps straight to `main`. `GITHUB_TOKEN` can't be a ruleset bypass actor, so the workflow mints a token for the deploy App with `actions/create-github-app-token` and pushes with it. The commits are authored as `<app-slug>[bot]`. Each step marked ⛔ is a live action; run it only after an explicit go-ahead.
 
@@ -87,7 +90,7 @@ gh api "repos/$REPO/rulesets/$(terraform output -raw ruleset_id)" --jq '{enforce
 
 ```bash
 gh api "repos/$REPO/rules/branches/main" --jq '.[].type'
-# Expect: deletion, non_fast_forward, required_linear_history, required_status_checks
+# Expect: deletion, non_fast_forward, required_linear_history, pull_request, required_status_checks
 ```
 
 - A direct push to `main` from your account is rejected (`GH013: Repository rule violations`).

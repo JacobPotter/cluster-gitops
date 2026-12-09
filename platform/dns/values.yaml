@@ -50,7 +50,10 @@ k8sGateway:
 # apex (terraform/dns), so only apexes are listed here; the chart and the
 # ddns-updater IAM policy both refuse anything else.
 ddns:
-  enabled: true
+  # Enable only after the DNS zones are applied and the Route53 keys are seeded;
+  # see docs/route53-cutover.md §7.
+  enabled: false
+  awsRegion: us-east-2
   schedule: "*/5 * * * *"
   image:
     repository: amazon/aws-cli

@@ -70,7 +70,7 @@ spec:
                 - name: DDNS_TTL
                   value: {{ .Values.ddns.ttl | quote }}
                 - name: AWS_DEFAULT_REGION
-                  value: us-east-1
+                  value: {{ .Values.ddns.awsRegion | quote }}
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef:

@@ -140,9 +140,11 @@ Store both in your password manager. To rotate: create a second key, write it in
 
 ## 7. DDNS CronJob and DuckDNS retirement
 
-`platform/dns` runs CronJob `ddns-updater` every 5 minutes (`templates/ddns.yaml`, script `files/ddns.sh`, pinned `amazon/aws-cli` image). It reads the IP from `https://checkip.amazonaws.com`, refuses anything that is not a public IPv4 address, and UPSERTs the apex A only when it differs. Only apexes listed in `ddns.records` in `platform/dns/values.yaml` are touched, and the `ddns-updater` IAM policy only allows UPSERT of those A records. After adopting the personal zone (section 5), uncomment its entry in `ddns.records` (it must match `terraform -chdir=terraform/dns output ddns_records`).
+**DDNS ships disabled (`ddns.enabled: false` in `platform/dns/values.yaml`)**, so merging renders no CronJob and no DDNS Vault resources. Enable it in a reviewed commit (`ddns.enabled: true`) only after `terraform/dns` is applied (§2) and the real `ddns-updater` keys are in Vault (§6); before that every run would fail. `ddns.awsRegion` (default `us-east-2`, the same as `terraform/dns`) sets the CLI region; Route53 itself is global.
 
-Verify once the keys are in Vault (`kubectl create job` is a live write ⛔):
+Once enabled, `platform/dns` runs CronJob `ddns-updater` every 5 minutes (`templates/ddns.yaml`, script `files/ddns.sh`, pinned `amazon/aws-cli` image). It reads the IP from `https://checkip.amazonaws.com`, refuses anything that is not a public IPv4 address, and UPSERTs the apex A only when it differs. A missing, multi-value or alias apex A record is not an error: the job falls back to `ddns.ttl` and UPSERTs a plain A record with the current IP. Only apexes listed in `ddns.records` in `platform/dns/values.yaml` are touched, and the `ddns-updater` IAM policy only allows UPSERT of those A records. After adopting the personal zone (section 5), uncomment its entry in `ddns.records` (it must match `terraform -chdir=terraform/dns output ddns_records`).
+
+Verify once DDNS is enabled and synced (`kubectl create job` is a live write ⛔):
 
 ```bash
 kubectl -n dns get secret ddns-route53                                   # synced by VSO
@@ -168,7 +170,7 @@ Retire DuckDNS once the CronJob has kept the apex on the home IP for a few days 
 
 ## 8. cert-manager and the Let's Encrypt ClusterIssuers
 
-`platform/cert-manager` (bootstrap wave -2, server-side apply) installs cert-manager v1.21.3 with its CRDs and the ClusterIssuers `letsencrypt-staging` and `letsencrypt-prod`. Both use the `route53` DNS-01 solver with the `cert-manager-dns` keys from Secret `route53-credentials` (namespace `cert-manager`, synced by VSO from `cert-manager/route53`). `cnameStrategy: None` keeps the TXT record at `_acme-challenge.<name>`, the only name the IAM policy allows. The propagation check queries only 1.1.1.1 and 8.8.8.8, so Blocky's LAN answers don't interfere.
+`platform/cert-manager` (bootstrap wave -1, after the Vault Secrets Operator at -2; server-side apply) installs cert-manager v1.21.3 with its CRDs and the ClusterIssuers `letsencrypt-staging` and `letsencrypt-prod`. Both use the `route53` DNS-01 solver (`clusterIssuers.route53.region: us-east-2`) with the `cert-manager-dns` keys from Secret `route53-credentials` (namespace `cert-manager`, synced by VSO from `cert-manager/route53`). `cnameStrategy: None` keeps the TXT record at `_acme-challenge.<name>`, the only name the IAM policy allows. The propagation check queries only 1.1.1.1 and 8.8.8.8, so Blocky's LAN answers don't interfere.
 
 Read-only checks after Argo CD syncs:
 
@@ -208,7 +210,7 @@ kubectl apply --server-side --force-conflicts --field-manager=tls-restore -f ~/w
 
 **Restoring a non-cert-manager certificate (the Sectigo backup) only works after the Certificate is gone.** Otherwise cert-manager sees a Secret that doesn't match the Certificate and reissues right away. Do it in this order:
 
-1. Set `certificate.enabled: false` in a reviewed commit, and restore the `routes.lan` override in `apps/poke-db/values-preview.yaml` if it was removed.
+1. Set `certificate.enabled: false` in a reviewed commit. In the same commit, restore the `routes.lan` override in `apps/poke-db/values-preview.yaml` and remove the `jacobpotter.io` hosts from `apps/portfolio/values.yaml`; `scripts/validate-charts.sh` (CI) fails if these three disagree.
 2. Wait until Argo CD has synced and pruned it: `kubectl -n default get certificate webwizardssoftware-tls` must return `NotFound`. The Secret stays, because cert-manager doesn't set owner references by default.
 3. Restore the backup as above. Optionally drop the leftover cert-manager metadata: `kubectl -n default annotate secret webwizardssoftware-tls cert-manager.io/certificate-name- cert-manager.io/issuer-name- cert-manager.io/issuer-kind- cert-manager.io/issuer-group- cert-manager.io/common-name- cert-manager.io/alt-names- cert-manager.io/ip-sans- cert-manager.io/uri-sans-` and `kubectl -n default label secret webwizardssoftware-tls controller.cert-manager.io/fao-`.
 4. Check with `scripts/verify-tls.sh argo.webwizardssoftware.com` (the issuer check fails for Sectigo; SANs, expiry and chain must pass).
@@ -221,7 +223,11 @@ Prerequisites: the primary zone is cut over (§3), the personal domain is regist
 
 1. **Staging.** In one reviewed commit:
    - set `certificate.enabled: true` (keep `certificate.issuer: letsencrypt-staging`) in `platform/gateway/values.yaml`;
-   - remove the `routes:` block from `apps/poke-db/values-preview.yaml`. An exact preview host on the HTTP listener would win over the `*.poke-db` redirect, so previews would never be redirected to HTTPS.
+   - remove the `routes:` block from `apps/poke-db/values-preview.yaml`. An exact preview host on the HTTP listener would win over the `*.poke-db` redirect, so previews would never be redirected to HTTPS;
+   - add `jacobpotter.io` and `www.jacobpotter.io` back to `routes.public.hosts` in `apps/portfolio/values.yaml`;
+   - remove the static TLS Secret from Ansible: the `Create {{ tls_secret_name }}` task and its warning in `ansible/rebuild.yml`, `tls_secret_name`/`tls_secret_namespace` in `ansible/inventory/group_vars/all/main.yml`, and the PEM placeholders in `secrets.example.yml` (drop the PEMs from your encrypted `secrets.yml` too). Otherwise a rebuild would overwrite the issued certificate with the old one.
+
+   The TLS cutover pairing check in `scripts/validate-charts.sh` fails CI unless the gateway Certificate, the preview `frontend-lan` route without the public host and the portfolio `jacobpotter.io` hosts all land together.
 
    After the sync, watch `kubectl get certificaterequests,orders,challenges -A`. Once the certificate is `Ready`, **every public host shows an untrusted-issuer warning** until step 2. To abort, roll back as described in "Back up and restore the Secret".
 2. **Prod.** When `kubectl -n default get certificate webwizardssoftware-tls` is `READY True` and `scripts/verify-tls.sh -s` passes (SANs and expiry), set `certificate.issuer: letsencrypt-prod` in a reviewed commit. cert-manager reissues because the issuer changed.
@@ -243,6 +249,8 @@ scripts/verify-tls.sh -s                                             # staging: 
 
 ### Rate limits and rebuilds
 
-`ansible/rebuild.yml` no longer creates the Secret or needs `tls_certificate`/`tls_private_key`. Let's Encrypt prod allows 5 certificates per week for the same set of names, and 50 per registered domain per week. Every rebuild starts with an empty cluster and would issue a new certificate. Before an intentional rebuild, back up the issued Secret (above). Afterwards, restore it with the server-side apply command as soon as the cluster is up, ideally before the gateway Application syncs. cert-manager then adopts it instead of reissuing.
+Until the cutover, `ansible/rebuild.yml` still creates the static Secret when both `tls_certificate` and `tls_private_key` are set in `secrets.yml`, so a rebuild keeps HTTPS; with either missing it prints a warning and skips the task. The staging commit removes that task (above).
+
+After the cutover, Let's Encrypt prod allows 5 certificates per week for the same set of names, and 50 per registered domain per week. Every rebuild starts with an empty cluster and would issue a new certificate. Before an intentional rebuild, back up the issued Secret (above). Afterwards, restore it with the server-side apply command as soon as the cluster is up, ideally before the gateway Application syncs. cert-manager then adopts it instead of reissuing.
 
 After a rebuild without a backup, HTTPS stays down until Vault is unsealed, `vault-config` has seeded the Route53 keys and the certificate is issued. If the limit is hit, switch `certificate.issuer` back to `letsencrypt-staging` (browsers will warn) or restore an older backup, and wait out the period shown in the order's error.

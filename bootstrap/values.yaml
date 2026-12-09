@@ -29,7 +29,8 @@ applications:
   - name: cert-manager
     path: platform/cert-manager
     namespace: cert-manager
-    syncWave: -2
+    # VSO's CRDs are installed at wave -2; cert-manager follows at -1.
+    syncWave: -1
     serverSideApply: true   # Large CRDs; avoids the client-side apply annotation limit.
 
   - name: vault

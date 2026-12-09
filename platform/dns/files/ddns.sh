@@ -15,7 +15,7 @@ set -euo pipefail
 
 IP_URL="${DDNS_IP_URL:-https://checkip.amazonaws.com}"
 DEFAULT_TTL="${DDNS_TTL:-300}"
-export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-2}"
 export AWS_PAGER=""
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
@@ -93,7 +93,7 @@ while read -r name zone extra; do
 
   current="$(aws route53 list-resource-record-sets --hosted-zone-id "${zone_id}" \
     --start-record-name "${name}." --start-record-type A --max-items 1 \
-    --query "ResourceRecordSets[?Name=='${name}.' && Type=='A'] | [0].[TTL, join(',', ResourceRecords[].Value)]" \
+    --query "ResourceRecordSets[?Name=='${name}.' && Type=='A'] | [0].[TTL, join(',', ResourceRecords[].Value || \`[]\`)]" \
     --output text)" || {
     log "ERROR: ${name}: cannot read the A record"
     failed=1
