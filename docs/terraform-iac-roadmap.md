@@ -218,7 +218,7 @@ graph LR
   - Securely inject GitHub App private keys and webhook HMAC secrets into HashiCorp Vault.
 - **Milestone 5.3: Branch Protection Rules & Preview Environment Contracts**
   - Implemented for `cluster-gitops` (`terraform/github`, `terraform/modules/github`; runbook in `docs/github-ruleset.md`): a `github_repository_ruleset` on `~DEFAULT_BRANCH` requires the `validate`, `ansible` and `terraform` checks from GitHub Actions and linear history, and blocks force-push and deletion. External stack with local state; not run by `scripts/apply-terraform.sh`.
-  - The deploy GitHub App is the only bypass actor; `.github/workflows/promote.yml` pushes image bumps with an App token from `actions/create-github-app-token`.
+  - The dedicated `gitops-promoter-bot` GitHub App (separate from the deploy App poke-db dispatches with) is the only bypass actor; `.github/workflows/promote.yml` pushes image bumps with an App token from `actions/create-github-app-token`.
   - Still open: branch protection on `poke-db`, and codifying repository labels (e.g., `preview`) driving dynamic PR environment generation in `bootstrap/poke-db-previews.yaml`.
 
 ---

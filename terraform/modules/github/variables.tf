@@ -33,6 +33,6 @@ variable "checks_integration_id" {
 }
 
 variable "bypass_app_id" {
-  description = "App ID (not installation ID) of the deploy GitHub App allowed to push image bumps straight to main."
+  description = "App ID (not installation ID) of the promoter GitHub App allowed to push image bumps straight to main."
   type        = number
 }

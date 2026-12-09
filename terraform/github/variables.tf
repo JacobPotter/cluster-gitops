@@ -16,8 +16,8 @@ variable "enforcement" {
   default     = "evaluate"
 }
 
-variable "deploy_app_id" {
-  description = "App ID of the deploy GitHub App (poke-db Actions variable DEPLOY_APP_ID). It bypasses the ruleset for promote.yml pushes."
+variable "promoter_app_id" {
+  description = "App ID of the gitops-promoter-bot GitHub App (cluster-gitops Actions variable PROMOTER_APP_ID). It bypasses the ruleset for promote.yml pushes."
   type        = number
-  default     = 5647675
+  default     = 6138593
 }

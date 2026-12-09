@@ -5,5 +5,5 @@ module "github" {
 
   repository    = var.repository
   enforcement   = var.enforcement
-  bypass_app_id = var.deploy_app_id
+  bypass_app_id = var.promoter_app_id
 }

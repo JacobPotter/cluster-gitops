@@ -14,19 +14,20 @@ jobs:
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
-    # Pushes use the deploy GitHub App token: the App is the bypass actor of the
-    # main ruleset (terraform/github); GITHUB_TOKEN cannot bypass rulesets.
+    # Pushes use the gitops-promoter-bot GitHub App token: the App is the bypass
+    # actor of the main ruleset (terraform/github); GITHUB_TOKEN cannot bypass
+    # rulesets.
     permissions:
       contents: read
     steps:
-      # Needs: Actions variable DEPLOY_APP_ID, secret DEPLOY_APP_PRIVATE_KEY
-      # (the same App poke-db uses to dispatch this workflow).
+      # Needs: Actions variable PROMOTER_APP_ID, secret PROMOTER_APP_PRIVATE_KEY
+      # (a dedicated App, separate from the deploy App poke-db dispatches with).
       - name: Get GitHub App token
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
-          app-id: ${{ vars.DEPLOY_APP_ID }}
-          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          app-id: ${{ vars.PROMOTER_APP_ID }}
+          private-key: ${{ secrets.PROMOTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
