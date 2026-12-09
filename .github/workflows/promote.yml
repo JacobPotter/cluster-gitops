@@ -14,12 +14,28 @@ jobs:
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
+    # Pushes use the gitops-promoter-bot GitHub App token: the App is the bypass
+    # actor of the main ruleset (terraform/github); GITHUB_TOKEN cannot bypass
+    # rulesets.
     permissions:
-      contents: write
+      contents: read
     steps:
+      # Needs: Actions variable PROMOTER_APP_ID, secret PROMOTER_APP_PRIVATE_KEY
+      # (a dedicated App, separate from the deploy App poke-db dispatches with).
+      - name: Get GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PROMOTER_APP_ID }}
+          private-key: ${{ secrets.PROMOTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
       - uses: actions/checkout@v4
         with:
           ref: main
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Update Prod Image Tags
         id: update
@@ -72,10 +88,13 @@ jobs:
         env:
           APP: ${{ steps.update.outputs.app }}
           SHORT_SHA: ${{ github.event.client_payload.short_sha }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           if git diff --quiet; then echo "No changes"; exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          BOT_ID="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
           git commit -am "chore(deploy): $APP prod -> sha-$SHORT_SHA"
           for attempt in 1 2 3; do
             if git push origin main; then exit 0; fi

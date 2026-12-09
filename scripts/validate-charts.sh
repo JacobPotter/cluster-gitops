@@ -57,4 +57,88 @@ while IFS= read -r chart_file; do
   done
 done < <(find "$root" -name Chart.yaml -not -path '*/.git/*' | sort)
 
+route_has_host() {
+  local render="$1" route_name="$2" host_pattern="$3"
+  awk -v route_name="$route_name" -v host_pattern="$host_pattern" '
+    BEGIN { RS = "---" }
+    /kind: HTTPRoute/ && $0 ~ "name: " route_name "([[:space:]]|$)" {
+      if (host_pattern == "" || $0 ~ host_pattern) found = 1
+    }
+    END { exit !found }
+  ' "$render"
+}
+
+check_tls_cutover_pairing() {
+  local tmp_dir gateway_render preview_render portfolio_render
+  local certificate_enabled preview_cutover portfolio_cutover
+  tmp_dir="$(mktemp -d)"
+  gateway_render="$tmp_dir/gateway.yaml"
+  preview_render="$tmp_dir/poke-db-preview.yaml"
+  portfolio_render="$tmp_dir/portfolio.yaml"
+
+  if ! helm template gateway "$root/platform/gateway" > "$gateway_render"; then
+    echo "TLS cutover pairing check: could not render platform/gateway/values.yaml" >&2
+    status=1
+    rm -rf "$tmp_dir"
+    return
+  fi
+  if ! helm template poke-db-preview "$root/apps/poke-db" \
+    -f "$root/apps/poke-db/values-preview.yaml" > "$preview_render"; then
+    echo "TLS cutover pairing check: could not render apps/poke-db/values-preview.yaml" >&2
+    status=1
+    rm -rf "$tmp_dir"
+    return
+  fi
+  if ! helm template portfolio "$root/apps/portfolio" \
+    -f "$root/apps/portfolio/values-prod.yaml" > "$portfolio_render"; then
+    echo "TLS cutover pairing check: could not render apps/portfolio/values.yaml with values-prod.yaml" >&2
+    status=1
+    rm -rf "$tmp_dir"
+    return
+  fi
+
+  if grep -Eq '^kind: Certificate$' "$gateway_render"; then
+    certificate_enabled=1
+  else
+    certificate_enabled=0
+  fi
+
+  if ! route_has_host "$preview_render" frontend-lan ""; then
+    echo "TLS cutover pairing check: frontend-lan route is missing from apps/poke-db/values-preview.yaml" >&2
+    status=1
+    rm -rf "$tmp_dir"
+    return
+  fi
+  if route_has_host "$preview_render" frontend-lan 'webwizardssoftware[.]com'; then
+    preview_cutover=0
+  else
+    preview_cutover=1
+  fi
+
+  if ! route_has_host "$portfolio_render" web ""; then
+    echo "TLS cutover pairing check: public web route is missing from apps/portfolio/values.yaml" >&2
+    status=1
+    rm -rf "$tmp_dir"
+    return
+  fi
+  if route_has_host "$portfolio_render" web 'jacobpotter[.]io'; then
+    portfolio_cutover=1
+  else
+    portfolio_cutover=0
+  fi
+
+  if [[ "$certificate_enabled" != "$preview_cutover" ]]; then
+    echo "TLS cutover mismatch: platform/gateway/values.yaml and apps/poke-db/values-preview.yaml must switch together (remove the public frontend-lan host only when enabling the Certificate)." >&2
+    status=1
+  fi
+  if [[ "$certificate_enabled" != "$portfolio_cutover" ]]; then
+    echo "TLS cutover mismatch: platform/gateway/values.yaml and apps/portfolio/values.yaml must switch together (add jacobpotter.io hosts only when enabling the Certificate)." >&2
+    status=1
+  fi
+
+  rm -rf "$tmp_dir"
+}
+
+check_tls_cutover_pairing
+
 exit $status

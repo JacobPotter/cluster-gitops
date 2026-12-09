@@ -1,0 +1,9 @@
+# register-domain creates a hosted zone on its own. Adopt that zone instead of
+# creating a second one (the delegation would point at the wrong zone).
+# Empty until personal_domain_zone_id is set, so it is a no-op before registration.
+import {
+  for_each = local.manage_personal_zone ? toset([var.personal_domain_zone_id]) : toset([])
+
+  to = module.personal[0].aws_route53_zone.this
+  id = each.value
+}

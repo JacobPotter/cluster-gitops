@@ -102,3 +102,39 @@ variable "ghcr_token" {
   sensitive   = true
   ephemeral   = true
 }
+
+variable "cert_manager_route53_access_key_id" {
+  description = "Access key ID of the cert-manager-dns IAM user (terraform/dns). Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "cert_manager_route53_secret_access_key" {
+  description = "Secret access key of the cert-manager-dns IAM user (terraform/dns). Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "ddns_route53_access_key_id" {
+  description = "Access key ID of the ddns-updater IAM user (terraform/dns). Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "ddns_route53_secret_access_key" {
+  description = "Secret access key of the ddns-updater IAM user (terraform/dns). Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}

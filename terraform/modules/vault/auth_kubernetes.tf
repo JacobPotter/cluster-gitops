@@ -39,6 +39,16 @@ locals {
       namespaces       = ["portfolio"]
       policy           = "portfolio-policy"
     }
+    "cert-manager" = {
+      service_accounts = ["cert-manager"]
+      namespaces       = ["cert-manager"]
+      policy           = "cert-manager-policy"
+    }
+    "ddns" = {
+      service_accounts = ["ddns-updater"]
+      namespaces       = ["dns"]
+      policy           = "ddns-policy"
+    }
   }
 }
 

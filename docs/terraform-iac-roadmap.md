@@ -10,7 +10,7 @@ The primary objectives of this IaC integration are:
 - **Zero-Touch Day-0 & Disaster Recovery Bootstrap**: Provision the underlying compute nodes, network CNI/CSI drivers, Gateway API CRDs, base Argo CD Helm release, and apply `bootstrap/root-app.yaml` deterministically from code.
 - **Declarative HashiCorp Vault Lifecycle**: Transition from `scripts/init-vault.sh` to the official `hashicorp/vault` Terraform provider, codifying KV-v2 mounts, HCL policies, Kubernetes auth backend configurations, and KMS auto-unseal.
 - **Automated S3 Object Storage Pipelines**: Declaratively provision MinIO buckets (e.g., `poke-assets`, backup targets) and IAM access policies, writing generated application credentials directly into Vault for consumption by the Vault Secrets Operator (VSO).
-- **External IONOS DNS & Ingress TLS Automation**: Declaratively manage public DNS records and cert-manager ACME DNS-01 credentials via the IONOS DNS provider for `*.webwizardssoftware.com`.
+- **External Route53 DNS & Ingress TLS Automation**: Declaratively manage public DNS records in AWS Route53 (`terraform/dns`) and scoped cert-manager ACME DNS-01 credentials for `*.webwizardssoftware.com` and the personal domain.
 - **Declarative GitHub CI/CD Plumbing**: Manage repository secrets, dispatch tokens, and Argo CD notification webhook subscriptions across `JacobPotter/poke-db` and `JacobPotter/cluster-gitops`.
 - **Modular Cloud Portability for Future AWS Expansion**: Architect swappable compute and storage modules so the platform can seamlessly deploy to baremetal (`potter-dev-lab`) or AWS (EKS, S3, Route53, KMS) without altering Layer 2 GitOps manifests.
 
@@ -141,31 +141,33 @@ graph LR
 
 ---
 
-### Phase 3: External IONOS DNS & Automated Ingress TLS
+### Phase 3: External Route53 DNS & Automated Ingress TLS
 
-**Objective**: Automate external DNS zone management and record synchronization via IONOS DNS API, eliminating manual DNS updates and provisioning ACME DNS-01 challenge credentials for automated wildcard TLS certificates.
+**Objective**: Move public DNS from hand-edited IONOS records to AWS Route53 managed in Terraform, keep the apex records on the home IP with an in-cluster DDNS job (replacing DuckDNS), and issue the wildcard certificate with cert-manager's built-in Route53 DNS-01 solver.
 
 ```mermaid
 graph TD
-  TF_IONOS[Terraform: IONOS DNS Provider] -->|Manages A Records| ApexDNS[webwizardssoftware.com -> Ingress VIP]
-  TF_IONOS -->|Manages CNAME Records| SubDNS[*.webwizardssoftware.com, argo.webwizardssoftware.com]
-  TF_IONOS -->|Injects API Token| VaultDNS[(Vault: secret/cert-manager/ionos)]
-  VaultDNS -->|VSO Sync| CertManager[cert-manager Namespace]
-  CertManager -->|ACME DNS-01 Challenge| IONOS_API[IONOS DNS API]
+  TF_DNS[Terraform: terraform/dns] -->|Zones & records| R53[Route53: webwizardssoftware.com, personal domain]
+  TF_DNS -->|Scoped IAM users| IAM[cert-manager-dns, ddns-updater]
+  TF_DNS -.->|after transfer / registration| Registrar[Route53 Domains: nameservers, auto-renew]
+  VaultDNS[(Vault: cert-manager/route53, dns/ddns)] -->|VSO Sync| CertManager[cert-manager]
+  VaultDNS -->|VSO Sync| DDNS[DDNS CronJob in platform/dns]
+  DDNS -->|UPSERT apex A| R53
+  CertManager -->|ACME DNS-01 TXT| R53
   CertManager -->|Issues Wildcard TLS| SecretTLS[Secret: webwizardssoftware-tls]
 ```
 
-- **Milestone 3.1: IONOS DNS Provider Setup & Zone Configuration**
-  - Configure the IONOS DNS provider in Terraform using secure API tokens.
-  - Import and manage the primary DNS zone `webwizardssoftware.com`.
-- **Milestone 3.2: Declarative Gateway DNS Records & Wildcard Routing**
-  - Provision root A records pointing to the external cluster ingress VIP (or port-forwarded edge gateway).
-  - Provision wildcard CNAME records (`*.webwizardssoftware.com`) and dedicated platform subdomains (`argo.webwizardssoftware.com`, `vault.webwizardssoftware.com`, `minio.webwizardssoftware.com`).
-  - Ensure dynamic preview subdomains (`pr-*.poke-db.webwizardssoftware.com`) resolve deterministically to Envoy Gateway.
-- **Milestone 3.3: ACME DNS-01 Challenge Credentials & Ingress TLS Automation**
-  - Store IONOS DNS API credentials into HashiCorp Vault (`secret/data/cert-manager/ionos`).
-  - Configure `cert-manager` with an ACME `ClusterIssuer` utilizing the IONOS DNS-01 webhook solver.
-  - Automate the issuance and renewal of `webwizardssoftware-tls` referenced in `platform/gateway/values.yaml` without opening port 80 HTTP-01 challenge ingress.
+- **Milestone 3.1: Route53 Zones, Cutover & Registrar** (`terraform/dns`, `terraform/modules/route53-zone`; runbook in `docs/route53-cutover.md`)
+  - External stack with local state, like `terraform/vault-kms`; not run by `scripts/apply-terraform.sh`.
+  - `webwizardssoftware.com` zone built from the full IONOS export; the `zone_export_complete` gate and `scripts/verify-dns-zone.sh -c` guard the nameserver switch at IONOS.
+  - Registration transferred from IONOS with the auth code, then managed by `aws_route53domains_registered_domain` (`manage_registration`).
+  - Personal domain (`personal_domain`, default `jacobpotter.io`) registered with the CLI; its auto-created zone is adopted with an `import` block (`personal_domain_zone_id`).
+- **Milestone 3.2: Declarative Records & DDNS**
+  - Apex A records (TTL 300, `ignore_changes = [records]`) owned by the DDNS CronJob; `argo`, `poke-db`, `portfolio`, `*.poke-db` and `www.<personal>` are CNAMEs to their apex.
+  - `vault` and `minio` stay LAN-only (no public records).
+- **Milestone 3.3: ACME DNS-01 Credentials & Ingress TLS Automation**
+  - IAM users `cert-manager-dns` (TXT `_acme-challenge.*` only) and `ddns-updater` (UPSERT of apex A only), narrowed with the `route53:ChangeResourceRecordSets*` condition keys. Access keys are created with the CLI and seeded once into Vault (`cert-manager/route53`, `dns/ddns`), never in Terraform state.
+  - `cert-manager` ClusterIssuers with the built-in `route53` solver issue and renew `webwizardssoftware-tls` referenced in `platform/gateway/values.yaml`, without opening HTTP-01 ingress.
 
 ---
 
@@ -215,8 +217,9 @@ graph LR
   - Configure GitHub repository webhooks and GitHub App subscriptions matching `platform/argocd/argocd-notifications-cm.yaml`.
   - Securely inject GitHub App private keys and webhook HMAC secrets into HashiCorp Vault.
 - **Milestone 5.3: Branch Protection Rules & Preview Environment Contracts**
-  - Declaratively enforce branch protection on `main` (requiring passing CI status checks and linear commit history).
-  - Codify repository labels (e.g., `preview`) driving dynamic PR environment generation in `bootstrap/poke-db-previews.yaml`.
+  - Implemented for `cluster-gitops` (`terraform/github`, `terraform/modules/github`; runbook in `docs/github-ruleset.md`): a `github_repository_ruleset` on `~DEFAULT_BRANCH` requires the `validate`, `ansible` and `terraform` checks from GitHub Actions and linear history, and blocks force-push and deletion. External stack with local state; not run by `scripts/apply-terraform.sh`.
+  - The dedicated `gitops-promoter-bot` GitHub App (separate from the deploy App poke-db dispatches with) is the only bypass actor; `.github/workflows/promote.yml` pushes image bumps with an App token from `actions/create-github-app-token`.
+  - Still open: branch protection on `poke-db`, and codifying repository labels (e.g., `preview`) driving dynamic PR environment generation in `bootstrap/poke-db-previews.yaml`.
 
 ---
 
@@ -268,7 +271,7 @@ graph TD
 | :--- | :--- | :--- | :--- | :--- |
 | **1** | **Phase 1: Declarative Vault Engine** | `hashicorp/vault`, Vault KV-v2, HCL | Declarative secret engines, RBAC policy-as-code, KMS auto-unseal | Eliminates `init-vault.sh`, prevents pod restart outages, secures credential distribution. |
 | **2** | **Phase 2: MinIO S3 Automation** | `aminueza/minio`, S3 IAM, Vault KV | S3 infrastructure-as-code, automated credential pipelines, IAM least-privilege | Zero-touch S3 bucket and IAM user provisioning; automatic secret sync to VSO. |
-| **3** | **Phase 3: IONOS DNS & Ingress TLS** | IONOS DNS API, cert-manager, ACME | Public DNS automation, DNS-01 challenge orchestration, wildcard TLS | Eliminates manual DNS record edits; fully automated wildcard TLS for `*.webwizardssoftware.com`. |
+| **3** | **Phase 3: Route53 DNS & Ingress TLS** | AWS Route53 / Route53 Domains, cert-manager, ACME | Public DNS automation, DDNS, DNS-01 challenge orchestration, wildcard TLS | Eliminates manual DNS record edits and DuckDNS; fully automated wildcard TLS for `*.webwizardssoftware.com` and the personal domain. |
 | **4** | **Phase 4: Cluster Bootstrap & Handoff** | Ansible, k3s, Argo CD | Day-0 infrastructure orchestration, deterministic GitOps handoff | Rebuilds entire cluster and platform from zero with a single `terraform apply`. |
 | **5** | **Phase 5: GitHub CI/CD Plumbing** | `integrations/github`, Actions, Webhooks | Multi-repo CI/CD automation, declarative permissions & secrets | Eliminates manual GitHub token setup; synchronizes promotion workflows and notifications. |
 | **6** | **Phase 6: Future AWS Portability** | AWS EKS, VPC, Route53, KMS, IRSA | Cloud portability, swappable compute modules, cloud-native storage | Enables instantaneous deployment to AWS with identical Layer 2 GitOps manifests. |

@@ -1,4 +1,8 @@
-{{- with .Values.httpsRedirectHosts }}
+{{- $hosts := .Values.httpsRedirectHosts | default list }}
+{{- if .Values.certificate.enabled }}
+{{- $hosts = concat $hosts (.Values.certificate.httpsRedirectHosts | default list) }}
+{{- end }}
+{{- with $hosts }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

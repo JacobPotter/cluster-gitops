@@ -1,0 +1,38 @@
+# Values for the upstream jetstack/cert-manager chart.
+cert-manager:
+  crds:
+    enabled: true
+    keep: true   # Deleting the CRDs would garbage-collect every Certificate.
+  # Pinned so the Vault "cert-manager" role (bound to this SA) keeps matching.
+  serviceAccount:
+    name: cert-manager
+  # Check DNS-01 propagation only against public resolvers: Blocky on the LAN
+  # answers *.webwizardssoftware.com itself and would never see the TXT record.
+  dns01RecursiveNameserversOnly: true
+  dns01RecursiveNameservers: "1.1.1.1:53,8.8.8.8:53"
+
+# Route53 keys for the cert-manager-dns IAM user (terraform/dns), seeded into
+# Vault at cert-manager/route53 by terraform/vault-config. The Secret must live
+# in the cert-manager namespace (the ClusterIssuer cluster resource namespace).
+vault:
+  role: cert-manager
+  serviceAccount: cert-manager
+  secrets:
+    - name: route53-credentials
+      path: cert-manager/route53
+
+# Let's Encrypt ClusterIssuers; the Gateway Certificate picks one by name.
+clusterIssuers:
+  # Optional ACME account contact; omitted when empty.
+  email: ""
+  route53:
+    # Route53 is global; use the same provider region as terraform/dns.
+    region: us-east-2
+    secretName: route53-credentials
+    accessKeyIDKey: access-key-id
+    secretAccessKeyKey: secret-access-key
+  issuers:
+    - name: letsencrypt-staging
+      server: https://acme-staging-v02.api.letsencrypt.org/directory
+    - name: letsencrypt-prod
+      server: https://acme-v02.api.letsencrypt.org/directory

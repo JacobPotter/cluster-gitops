@@ -1,6 +1,6 @@
 apiVersion: v2
 name: gateway
-description: Shared Envoy Gateway (HTTP :80, HTTPS :443) and public HTTP-to-HTTPS redirects.
+description: Shared Envoy Gateway (HTTP :80, HTTPS :443), its cert-manager wildcard Certificate and public HTTP-to-HTTPS redirects.
 type: application
 version: 0.1.0
 dependencies:

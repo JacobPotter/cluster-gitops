@@ -1,0 +1,26 @@
+{{- with .Values.certificate }}
+{{- if .enabled }}
+# Issued by cert-manager (platform/cert-manager) with the Route53 DNS-01
+# solver into the Secret the HTTPS listener references.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $.Values.tlsSecretName }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" $.Values.tlsSecretName) | nindent 4 }}
+spec:
+  secretName: {{ $.Values.tlsSecretName }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: {{ required "certificate.issuer is required" .issuer }}
+  renewBefore: {{ .renewBefore | default "720h" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  dnsNames:
+    {{- range required "certificate.dnsNames is required" .dnsNames }}
+    - {{ . | quote }}
+    {{- end }}
+{{- end }}
+{{- end }}

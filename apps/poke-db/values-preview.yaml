@@ -12,12 +12,14 @@ namespace:
   manage: true
 
 routes:
-  # Previews are served over plain HTTP: the gateway certificate covers only
-  # *.webwizardssoftware.com, and a wildcard matches one label, so
-  # pr-N.poke-db.webwizardssoftware.com has no valid certificate. Attaching the
-  # public host to the HTTP listener (route frontend-lan) lets it load without a
-  # certificate warning; HTTPS still works with one. Remove this once a
-  # certificate covers *.poke-db.webwizardssoftware.com.
+  # Previews are served over plain HTTP until the cert-manager certificate is
+  # enabled (platform/gateway certificate.enabled): the current certificate
+  # covers only *.webwizardssoftware.com, and a wildcard matches one label, so
+  # pr-N.poke-db.webwizardssoftware.com has no valid certificate yet. Attaching
+  # the public host to the HTTP listener (route frontend-lan) lets it load
+  # without a certificate warning. Remove this block in the same commit that
+  # enables the certificate (docs/route53-cutover.md section 9): an exact host
+  # on the HTTP listener would win over the *.poke-db HTTPS redirect.
   lan:
     hosts:
       - poke-db.pttr-dev-lab

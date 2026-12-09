@@ -1,0 +1,1 @@
+{{ include "common.vault" (dict "root" $ "name" "cert-manager" "vault" .Values.vault) }}
