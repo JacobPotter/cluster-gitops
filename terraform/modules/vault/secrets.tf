@@ -9,7 +9,7 @@
 #
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
-# platform/minio, platform/argocd/files/notifications.yaml and
+# apps/portfolio, platform/minio, platform/argocd/files/notifications.yaml and
 # platform/grafana.
 
 locals {
@@ -81,6 +81,24 @@ resource "vault_kv_secret_v2" "grafana" {
   data_json_wo = jsonencode({
     "admin-user"     = coalesce(var.grafana_admin_user, "admin")
     "admin-password" = coalesce(var.grafana_admin_password, ephemeral.random_password.grafana_admin.result)
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# GHCR pull credentials for the private portfolio image (a GitHub PAT with only
+# read:packages). Without TF_VAR values, placeholders are seeded and must be
+# replaced in Vault; until then the portfolio pod cannot pull its image.
+resource "vault_kv_secret_v2" "portfolio_ghcr" {
+  mount = vault_mount.kv.path
+  name  = "portfolio/ghcr"
+  data_json_wo = jsonencode({
+    username = coalesce(var.ghcr_username, local.placeholder)
+    token    = coalesce(var.ghcr_token, local.placeholder)
   })
   data_json_wo_version = 1
 

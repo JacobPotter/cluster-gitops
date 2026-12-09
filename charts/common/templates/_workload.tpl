@@ -7,6 +7,7 @@ Component values:
   strategy:         raw Deployment strategy
   podAnnotations:   raw map added to the pod template metadata
   serviceAccountName, terminationGracePeriodSeconds
+  imagePullSecrets: list of Secret names (dockerconfigjson) for private registries
   podSecurityContext, securityContext, resources: raw
   initContainers:   raw list
   command, args:    raw lists
@@ -50,6 +51,12 @@ spec:
     spec:
       {{- with $s.serviceAccountName }}
       serviceAccountName: {{ . }}
+      {{- end }}
+      {{- with $s.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
       {{- end }}
       {{- with $s.podSecurityContext }}
       securityContext:

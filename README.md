@@ -135,8 +135,9 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, and `grafana` in `monitoring`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, and `secret/data/grafana`).
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, and `portfolio-sa` in `portfolio`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, and `secret/data/portfolio/*`).
+   - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
 ### Bootstrap & Initialization Runbook
@@ -155,18 +156,20 @@ graph TD
 (`brew install hashicorp/tap/terraform`) for ephemeral values and write-only attributes:
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
-- `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`, and
-  `grafana-policy`, which can read only `secret/grafana`).
+- `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`,
+  `grafana-policy`, which can read only `secret/grafana`, and `portfolio-policy`).
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
-  `argocd`, and `grafana`, each bound to its designated ServiceAccount(s).
+  `argocd`, `grafana`, and `portfolio`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, and `secret/grafana`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, and `secret/portfolio/ghcr`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
 Seed values can be supplied through `TF_VAR_*` variables; the Ansible bootstrap passes its configured inputs from
 `secrets.yml`. Unset PokeDB, MinIO, and Grafana passwords are generated randomly; Grafana's admin user defaults to
-`admin`. Unset GitHub App fields are seeded as `REPLACE_ME`, to be replaced in Vault.
+`admin`. Unset GitHub App fields and GHCR pull credentials (`TF_VAR_ghcr_username`, `TF_VAR_ghcr_token`) are
+seeded as `REPLACE_ME`, to be replaced in Vault (for example
+`vault kv put secret/portfolio/ghcr username=<github-user> token=<read:packages PAT>`).
 
 On an existing cluster, run `./scripts/apply-terraform.sh vault-config` before Grafana can start; it creates the
 `grafana` Vault role and policy and seeds `secret/grafana`, which VSO needs to synchronize the `grafana-admin` Secret.
@@ -513,6 +516,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `grafana` | `platform/grafana` | `monitoring` | 0 |
 | `poke-db-prod` | `apps/poke-db` + `values-prod.yaml` | `poke-db` | 1 |
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
+| `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 
 Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)

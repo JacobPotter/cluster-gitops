@@ -12,6 +12,8 @@ module "vault" {
   github_app_id              = var.github_app_id
   github_app_installation_id = var.github_app_installation_id
   github_app_private_key     = var.github_app_private_key
+  ghcr_username              = var.ghcr_username
+  ghcr_token                 = var.ghcr_token
 }
 
 output "kubernetes_auth_path" {
