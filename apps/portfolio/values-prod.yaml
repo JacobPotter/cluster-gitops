@@ -1,0 +1,5 @@
+# Production overrides. Image tags are managed by .github/workflows/promote.yml;
+# do not edit them by hand.
+web:
+  image:
+    tag: latest
