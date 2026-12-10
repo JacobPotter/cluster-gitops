@@ -380,8 +380,9 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
   WAL can reach PostgreSQL's default `max_wal_size` (1GB, a soft limit). `max_slot_wal_keep_size: 1GB` stops a stuck
   replication slot from retaining more than that; past the cap the replica loses its slot and needs re-cloning.
   Production sets `wal_keep_size: 128MB` and previews `0`, since they have no replica.
-- **Services**: `postgres-rw` (primary; used by the API, worker and dispatcher), `postgres-ro` (replicas only), `postgres-r`
-  (any instance).
+- **Services**: `postgres-rw` (primary; used by the API, the workers and the `dispatcher-seed` hook), `postgres-ro`
+  (replicas only), `postgres-r` (any instance). The `dispatcher` CronJob sees `DB_HOST` through `api-config` but gets no
+  `DB_PASSWORD`; only the seed hook does.
 - **Cutover from the old Deployment**: the new database starts empty and the PostSync seed hook reseeds it from PokeAPI.
   Follow the [cutover runbook](#pokedb-postgres-cutover-runbook); merging without it can delete the old database.
 
@@ -424,8 +425,22 @@ kubectl get crd clusters.postgresql.cnpg.io
 kubectl rollout status -n cnpg-system deploy/cloudnative-pg
 ```
 
-**Pre-merge tests.** These run the branch on a throwaway preview, since real previews track `main`. Number 9999 stays
-inside the Vault role's `poke-db-pr-*` namespaces. Use the image tag from `values-prod.yaml`.
+**Pre-merge tests.** These run the branch on a throwaway preview, since real previews track `main`. The two extra
+`postgres` settings give it production's shape: 2 instances, a replication slot and `wal_keep_size: 128MB`. Number 9999
+stays inside the Vault role's `poke-db-pr-*` namespaces. Use the image tag from `values-prod.yaml`.
+
+`dispatcher-seed` is deleted as soon as it succeeds, and its logs with it, so capture logs while it runs. Start this in a
+second terminal before the sync. The Job appears once the `Cluster` and Deployments are healthy, and the workers are the
+ones writing as role `poke`.
+
+```bash
+NS=poke-db-pr-9999
+until kubectl get job -n $NS dispatcher-seed >/dev/null 2>&1; do sleep 5; done
+kubectl logs -n $NS -f job/dispatcher-seed --all-containers > seed.log &
+kubectl logs -n $NS -f -l app=worker --all-containers --prefix --max-log-requests=6 > worker.log
+```
+
+In the first terminal:
 
 ```bash
 NS=poke-db-pr-9999
@@ -434,36 +449,85 @@ argocd app create $NS --project default \
   --release-name $NS --values values.yaml --values values-preview.yaml \
   --helm-set api.image.tag=<tag> --helm-set frontend.image.tag=<tag> \
   --helm-set routes.hostPrefix=pr-9999. --helm-set assets.prefix=previews/pr-9999/ \
+  --helm-set postgres.instances=2 --helm-set postgres.parameters.wal_keep_size=128MB \
   --dest-server https://kubernetes.default.svc --dest-namespace $NS --sync-option CreateNamespace=true
-argocd app sync $NS    # returns when the seed hook has finished
+argocd app sync $NS    # blocks until the seed hook has finished
 ```
 
-1. **Full seed sizing.** While the seed runs, sample memory and connections. When it ends, check restarts and disk.
+1. **Full seed sizing.** While the seed runs, sample memory, connections and the slot from a third terminal. When it ends,
+   check restarts, disk and the logs.
    ```bash
-   kubectl top pod -n $NS postgres-1 --containers
-   kubectl exec -n $NS postgres-1 -c postgres -- psql -c \
+   NS=poke-db-pr-9999
+   INSTANCES="-l cnpg.io/cluster=postgres,cnpg.io/podRole=instance"
+   PRIMARY=$(kubectl get pods -n $NS -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+
+   # During the seed
+   kubectl top pod -n $NS $INSTANCES --containers
+   kubectl exec -n $NS $PRIMARY -c postgres -- psql -c \
      "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'"
-   kubectl get pod -n $NS postgres-1 -o jsonpath='{.status.containerStatuses[0].restartCount}{"\n"}'
-   kubectl exec -n $NS postgres-1 -c postgres -- \
-     du -sh /var/lib/postgresql/data/pgdata /var/lib/postgresql/data/pgdata/pg_wal
+   kubectl exec -n $NS $PRIMARY -c postgres -- psql -c \
+     "SELECT slot_name, active, wal_status FROM pg_replication_slots"
+
+   # After the seed
+   kubectl get pods -n $NS $INSTANCES -L cnpg.io/instanceRole    # the RESTARTS column
+   for pod in postgres-1 postgres-2; do
+     kubectl exec -n $NS $pod -c postgres -- \
+       du -sh /var/lib/postgresql/data/pgdata /var/lib/postgresql/data/pgdata/pg_wal
+   done
+   grep -iE 'permission denied|must be owner' seed.log worker.log
+   kubectl logs -n $NS $PRIMARY -c postgres | grep -iE 'permission denied|must be owner'
    ```
-   Pass: no restarts, memory stays under about 400Mi, connections well under 100, and `pgdata` (which includes `pg_wal`)
-   well under 2Gi. Otherwise raise `postgres.resources.limits.memory` or `postgres.storageSize` and repeat. Also check the
-   seed logs for permission errors, since the app now connects as `poke` and not as the superuser. This test has no
-   replica, so it does not exercise the replication slot.
-2. **Clean stop.** The old Deployment carried unconfined AppArmor and seccomp profiles, a signal trap and a stale-PID
-   cleanup, and the CNPG `Cluster` has none of them. In one terminal, follow the logs. In another, time the delete.
+   Pass:
+   - neither instance restarts, and each stays under about 400Mi;
+   - connections stay well under 100;
+   - `pgdata` (which includes `pg_wal`) stays well under 2Gi on both instances;
+   - the slot `_cnpg_...` is `active` with `wal_status` `reserved` or `extended`, never `unreserved` or `lost`;
+   - no permission errors, since the app now connects as `poke` and not as the superuser.
+
+   Otherwise raise `postgres.resources.limits.memory` or `postgres.storageSize` and repeat.
+2. **Clean stop and failover.** The old Deployment carried unconfined AppArmor and seccomp profiles, a signal trap and a
+   stale-PID cleanup, and the CNPG `Cluster` has none of them. Run this after the seed. CNPG advises switching over rather
+   than deleting a primary, because of the risk of data loss, so do this only on the throwaway app.
    ```bash
-   kubectl logs -n $NS postgres-1 -c postgres -f
-   time kubectl delete pod -n $NS postgres-1
+   kubectl get pods -n $NS -L cnpg.io/instanceRole
+   PRIMARY=$(kubectl get pods -n $NS -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+
+   # Second terminal
+   kubectl logs -n $NS $PRIMARY -c postgres -f > deleted-primary.log
+
+   # First terminal
+   time kubectl delete pod -n $NS $PRIMARY
+
+   # Once the replacement pod is Running
+   grep -E 'received (smart|fast|immediate) shutdown request|database system is shut down' deleted-primary.log
+   kubectl get pods -n $NS -L cnpg.io/instanceRole
+   kubectl get cluster -n $NS
+   kubectl logs -n $NS $PRIMARY -c postgres | grep 'not properly shut down'    # the replacement, must print nothing
+   NEW_PRIMARY=$(kubectl get pods -n $NS -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+   kubectl exec -n $NS $NEW_PRIMARY -c postgres -- psql -c \
+     "SELECT slot_name, active, wal_status FROM pg_replication_slots"
    ```
-   Pass: the logs show `database system is shut down`, the delete returns within about 3 minutes (CNPG's smart shutdown
-   waits up to 180s for open sessions), and the replacement pod's logs do **not** show
-   `database system was not properly shut down`. A delete that hangs towards CNPG's 1800s `stopDelay` is a failure: **do
-   not merge**.
+   Pass:
+   - `deleted-primary.log` shows a smart or fast shutdown request followed by `database system is shut down`, with no
+     immediate shutdown;
+   - the other instance is promoted to primary;
+   - the deleted instance returns under the same name as a replica, the `Cluster` returns to `Cluster in healthy state`,
+     and the new primary's slot is `active`.
+
+   The delete can take from seconds to about 3 minutes. CNPG's docs treat a deleted primary as a failover with a fast
+   shutdown, while the instance manager's termination handler starts a smart shutdown of up to `smartShutdownTimeout`
+   (180s), so either is acceptable. A delete that hangs towards CNPG's 1800s `stopDelay`, or an immediate shutdown, is a
+   failure: **do not merge**.
 3. Clean up: `argocd app delete $NS --cascade --yes`.
 
 **Stage 2: merge this PR.** `poke-db-prod` goes OutOfSync and nothing changes in production.
+
+> **From this merge until stage 3 starts, do not sync `poke-db-prod`.** Any sync is the cutover, with no dump taken. That
+> includes `argocd app sync`, the Sync button in the UI, and a sync meant only to ship an image promotion. Promotions still
+> commit to `values-prod.yaml`, but none deploy until stage 3. Keep the gap between stage 2 and stage 3 short.
+>
+> The UI's **Prune** checkbox has the same effect as `--prune`: it deletes the old Deployment and `postgres-pvc`. Leave it
+> unchecked until the rollback step that calls for it.
 
 - Every open preview rebuilds and reseeds at the same time, on one node. List them with
   `argocd app list | grep poke-db-pr-`. To limit the load, remove their labels first
@@ -481,7 +545,9 @@ kubectl exec -n poke-db deploy/postgres -- sh -c \
 kubectl exec -i -n poke-db deploy/postgres -- pg_restore --list < "$DUMP" | head    # must list the tables
 ```
 
-Keep the dump out of this repo. Then sync, **without `--prune`**, so the old Deployment and `postgres-pvc` stay in place:
+Keep the dump out of this repo. To keep the seed and worker logs, capture them in a second terminal as in the pre-merge
+tests, with `NS=poke-db`, because the Job is deleted when it succeeds. Then sync, **without `--prune`** (or with the UI's
+Prune checkbox unchecked), so the old Deployment and `postgres-pvc` stay in place:
 
 ```bash
 argocd app sync poke-db-prod
@@ -496,11 +562,13 @@ downtime. The app stays OutOfSync afterwards because the old resources still nee
 ```bash
 kubectl get cluster -n poke-db                                  # Cluster in healthy state, 2 ready
 kubectl get pods -n poke-db -L cnpg.io/instanceRole             # one primary, one replica
-kubectl exec -n poke-db postgres-1 -c postgres -- psql -c \
+PRIMARY=$(kubectl get pods -n poke-db -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+kubectl exec -n poke-db $PRIMARY -c postgres -- psql -c \
   "SELECT slot_name, active, wal_status FROM pg_replication_slots"
-# Approximate row counts, new database then old. They should broadly match.
+# Approximate row counts, new database then old. They should broadly match. Use the primary:
+# replicas don't count replayed rows in these statistics, so a replica would show them near zero.
 Q="SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname"
-kubectl exec -n poke-db postgres-1 -c postgres -- psql -d poke -c "$Q"
+kubectl exec -n poke-db $PRIMARY -c postgres -- psql -d poke -c "$Q"
 kubectl exec -n poke-db deploy/postgres -- sh -c \
   "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -h 127.0.0.1 -U postgres -d postgres -c \"$Q\""
 ```

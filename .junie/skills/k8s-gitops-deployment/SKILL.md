@@ -107,12 +107,12 @@ cluster-gitops/
   - Production: `instances: 2` (one primary, one streaming replica; CNPG promotes the replica on failure).
   - Previews: `instances: 1` (`values-preview.yaml`).
   - Resources and Postgres parameters come from `postgres.resources` and `postgres.parameters`. CNPG requires string parameter values.
-- Services: `postgres-rw` (primary; the API, worker and dispatcher use it via `DB_HOST`), `postgres-ro` (replicas only), `postgres-r` (any instance).
+- Services: `postgres-rw` (primary; the API, the workers and the `dispatcher-seed` hook use it via `DB_HOST`), `postgres-ro` (replicas only), `postgres-r` (any instance). The `dispatcher` CronJob sees `DB_HOST` through `api-config` but gets no `DB_PASSWORD`; only the seed hook does.
 - Credentials: VSO turns Vault `poke-db/postgres` into `postgres-superuser` and `poke-db/api` into `postgres-app`. Both are basic-auth Secrets with the `cnpg.io/reload` label, without which the operator does not notice a change. CNPG applies password changes itself, so these two need no `rolloutRestartTargets`. `poke-db-api-secret` and `poke-db-minio-secret` restart both `Deployment/api` and `Deployment/worker`, because both read those Secrets as env.
 - **Single node**: both instances run on the one k3s node, so the replica covers pod failure, not node or disk loss. CNPG creates a PodDisruptionBudget for the primary of every `Cluster`, previews included, so a normal `kubectl drain` of the node blocks on prod and on every open preview.
   - **Production**: use `kubectl drain <node> --disable-eviction --ignore-daemonsets`, which deletes pods instead of evicting them and so bypasses all PDBs, previews included. Add `--delete-emptydir-data` if the drain asks for it. With one node, the pods stay Pending until `kubectl uncordon`. `spec.nodeMaintenanceWindow` does not help here: CNPG only removes the primary PDB when `instances` is 1.
   - **Previews**: a one-instance `Cluster` drops its PDB under `nodeMaintenanceWindow` (`inProgress: true`, with `reusePVC` left at its default of `true`). The window is per `Cluster`, so to drain without `--disable-eviction` each preview needs its own, and prod still blocks.
-- **Cutover from the old Deployment**: follow the "PokeDB Postgres cutover runbook" in the README. `root-bootstrap` has no auto-sync, so the operator and `autoSync: false` on `poke-db-prod` must be live before the chart change reaches `main`; otherwise the automated prune deletes the old database. While `autoSync: false` is set, promotions reach prod only through `argocd app sync poke-db-prod`. Do not pass `--prune` until the runbook says so. The new cluster starts empty, and `dispatcher-seed` reseeds it from PokeAPI, so expect downtime while seeding (up to the hook's 2h deadline).
+- **Cutover from the old Deployment**: follow the "PokeDB Postgres cutover runbook" in the README. `root-bootstrap` has no auto-sync, so the operator and `autoSync: false` on `poke-db-prod` must be live before the chart change reaches `main`; otherwise the automated prune deletes the old database. **From the moment the chart change is on `main` until the runbook's stage 3 starts, do not sync `poke-db-prod`, not even to ship an image promotion or from the UI: any sync is the cutover, with no dump taken.** Promotions do not deploy during that gap, so keep it short. Before the merge, and after stage 3 until `autoSync: false` is removed, promotions reach prod only through a manual `argocd app sync poke-db-prod`. Do not pass `--prune` or tick the UI's Prune checkbox, which has the same effect, until the runbook says so. The new cluster starts empty, and `dispatcher-seed` reseeds it from PokeAPI, so expect downtime while seeding (up to the hook's 2h deadline).
 
 ### 7. ArgoCD GitHub Notifications
 
@@ -130,7 +130,7 @@ Assume `kubectl` and `argocd` CLIs are configured and available in the execution
 kubectl get all -n poke-db
 kubectl rollout status deployment/api -n poke-db
 kubectl logs -n poke-db -l app=api -f
-kubectl logs -n poke-db job/dispatcher-seed
+kubectl logs -n poke-db job/dispatcher-seed     # only during the run or after a failure; the Job is deleted on success
 
 # Postgres (CloudNativePG)
 kubectl get cluster -n poke-db                    # ready instances, current primary
