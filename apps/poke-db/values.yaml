@@ -14,9 +14,11 @@ api:
     tag: latest
     pullPolicy: Always
   config:
-    DB_HOST: postgres
-    DB_NAME: postgres
-    DB_USER: postgres
+    # CloudNativePG primary service. DB_NAME and DB_USER must match
+    # postgres.database and postgres.owner (see the note there).
+    DB_HOST: postgres-rw
+    DB_NAME: poke
+    DB_USER: poke
     # Response cache (templates/redis.yaml); workers flush it after each job phase.
     REDIS_ADDR: redis:6379
 
@@ -26,14 +28,68 @@ frontend:
     tag: latest
     pullPolicy: Always
 
+# CloudNativePG Cluster (templates/postgres.yaml). The image also provides
+# pg_isready for the wait-for-postgres init containers.
 postgres:
   image:
-    repository: postgres
-    tag: "16"
-  config:
-    POSTGRES_DB: postgres
-    POSTGRES_USER: postgres
-  storageSize: 1Gi
+    repository: ghcr.io/cloudnative-pg/postgresql
+    # Immutable build tag: major.minor, build timestamp, flavor, Debian release.
+    # CNPG reads the major version from the tag. Bump it by hand.
+    tag: 16.16-202612070809-standard-trixie
+  # One primary plus one streaming replica; CNPG promotes the replica on failure.
+  instances: 2
+  # database and owner are set in four places that must change together: here,
+  # api.config.DB_NAME and DB_USER, and the username text of the
+  # poke-db-postgres-app secret below. CNPG refuses a secret whose username
+  # differs from owner. Both are fixed at initdb, so changing them on a running
+  # Cluster does not rename anything.
+  database: poke
+  owner: poke
+  # platform/local-path-postgres keeps these volumes on /home/k3s-postgres, away
+  # from the root disk that holds images and the default local-path volumes.
+  storageClass: local-path-postgres
+  # Per instance; each instance gets its own PVC. The class does not enforce this,
+  # so the real limit is free space on /home, which the kubelet does not watch.
+  storageSize: 2Gi
+  # Needed until the node's AppArmor problem is fixed. Under the default profile,
+  # postgres-1 dies in startup with "FATAL could not signal for checkpoint:
+  # Permission denied", and the kernel logs apparmor="DENIED" operation="signal"
+  # profile="cri-containerd.apparmor.d" peer="cri-containerd.apparmor.d//&unconfined".
+  # vault and frr-k8s show the same denials, so this is node-wide.
+  # Setting this field replaces CNPG's defaults: the operator fills runAsUser,
+  # runAsGroup and seccompProfile back in, but not runAsNonRoot or fsGroup, so
+  # these are CNPG's default values, spelled out. seccompProfile stays
+  # RuntimeDefault.
+  podSecurityContext:
+    appArmorProfile:
+      type: Unconfined
+    runAsUser: 26
+    runAsGroup: 26
+    runAsNonRoot: true
+    fsGroup: 26
+  # Sized for one full seed; re-check with the README's pre-merge test.
+  # CNPG sets restart_after_crash=off, so one OOM-killed backend restarts the
+  # instance. Requests are below limits (Burstable) to keep the node footprint
+  # small.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  # CNPG requires string values.
+  parameters:
+    shared_buffers: 32MB
+    # Three workers at WORKER_CONCURRENCY=4, the API, the dispatcher and CNPG
+    # share these. The app sets no pool limit.
+    max_connections: "100"
+    # CNPG's HA replication slot, on by default, is what protects the replica.
+    # This is only a small floor below CNPG's 512MB default.
+    wal_keep_size: 128MB
+    # Slots retain WAL without limit by default. Past this cap the replica's
+    # slot is lost and the replica must be re-cloned; the primary keeps running.
+    # Matches PostgreSQL's default max_wal_size.
+    max_slot_wal_keep_size: 1GB
 
 # Redis response cache for the API (JacobPotter/poke-db#40).
 redis:
@@ -107,15 +163,47 @@ vault:
     - name: poke-db-api-secret
       path: poke-db/api
       destination: api-secret
+      # Everything that reads DB_PASSWORD from api-secret as env. CNPG changes
+      # the role password on rotation, so these must restart to pick it up.
       rolloutRestartTargets:
         - kind: Deployment
           name: api
-    - name: poke-db-postgres-secret
-      path: poke-db/postgres
-      destination: postgres-secret
-      rolloutRestartTargets:
         - kind: Deployment
-          name: postgres
+          name: worker
+    # CNPG superuser and app owner credentials as basic-auth Secrets. CNPG sets
+    # the role passwords from them, so no Postgres restart. The operator only
+    # watches a Secret it does not own if it has the cnpg.io/reload label;
+    # without the label a rotation waits for the next Cluster reconcile.
+    - name: poke-db-postgres-superuser
+      path: poke-db/postgres
+      destination: postgres-superuser
+      destinationLabels:
+        cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          username:
+            text: postgres
+          password:
+            text: '{{ get .Secrets "POSTGRES_PASSWORD" }}'
+    # Same DB_PASSWORD as api-secret, so the app role always matches the API.
+    - name: poke-db-postgres-app
+      path: poke-db/api
+      destination: postgres-app
+      destinationLabels:
+        cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          # Must match postgres.owner.
+          username:
+            text: poke
+          password:
+            text: '{{ get .Secrets "DB_PASSWORD" }}'
     # MinIO service user poke-db-worker (terraform/minio-config): S3 access to
     # poke-assets for the API and ingestion workers. Must match assets.secretName.
     - name: poke-db-minio-secret
@@ -124,3 +212,5 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: api
+        - kind: Deployment
+          name: worker

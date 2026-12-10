@@ -31,13 +31,16 @@ cluster-gitops/
 │   └── templates/
 │       ├── api.yaml                  # API ConfigMap, Deployment, Service
 │       ├── frontend.yaml             # Frontend Deployment and Service (nginx)
-│       ├── postgres.yaml             # Postgres ConfigMap, PVC, Deployment, Service
+│       ├── postgres.yaml             # CloudNativePG Cluster (prod: primary + replica; previews: 1)
 │       ├── httproutes.yaml           # Envoy Gateway HTTPRoutes
-│       ├── refresh-db-cronjob.yaml   # Nightly PokeAPI refresh (CronJob)
-│       ├── refresh-db-seed-hook.yaml # ArgoCD PostSync hook: seeds empty databases
+│       ├── dispatcher-cronjob.yaml   # Scheduled PokeAPI refresh dispatcher (CronJob)
+│       ├── dispatcher-seed-hook.yaml # ArgoCD PostSync hook: seeds empty databases
+│       ├── worker.yaml               # Ingestion worker Deployment
 │       ├── serviceaccount.yaml
 │       └── vault.yaml                # VaultAuth + VaultStaticSecrets
 ├── platform/argocd/files/notifications.yaml  # Notification triggers and templates
+├── platform/cloudnative-pg/          # Umbrella: CloudNativePG operator + CRDs (namespace cnpg-system)
+├── platform/local-path-postgres/     # Second local-path provisioner: Postgres volumes on /home
 └── bootstrap/
     ├── values.yaml                   # Applications, incl. poke-db-prod (apps/poke-db + values-prod.yaml)
     └── files/poke-db-previews.yaml   # ApplicationSet: one preview per PR labelled "preview"
@@ -74,7 +77,7 @@ cluster-gitops/
   - Images: `ghcr.io/jacobpotter/poke-db-{api,frontend}:pr-<N>`
   - Routing: HTTPRoutes `pr-<N>.poke-db.pttr-dev-lab` and `pr-<N>.poke-db.webwizardssoftware.com` on Envoy Gateway
   - Source: `cluster-gitops` `apps/poke-db` with `values-preview.yaml`
-  - Own Postgres instance (seeded by the PostSync hook)
+  - Own single-instance CNPG `Cluster` `postgres` (seeded by the PostSync hook)
 - To create a preview: add the `preview` label to the PR in `poke-db`. ArgoCD creates the environment within ~5 minutes.
 - To delete a preview: remove the `preview` label or close the PR. Then manually clean up: `kubectl delete ns poke-db-pr-<N>`.
 
@@ -91,12 +94,29 @@ cluster-gitops/
 
 ### 6. Database Refresh in Kubernetes
 
-- **Seed hook**: `refresh-db-seed` Job (ArgoCD PostSync) runs `/app/refresh-db -if-empty`. It checks if `move_types` table has rows; if so, it skips. This is a no-op on routine syncs.
-- **Nightly CronJob**: `refresh-db` runs at 00:00 UTC with `concurrencyPolicy: Forbid`.
+- **Seed hook**: `dispatcher-seed` Job (ArgoCD PostSync) runs `/app/dispatcher --all --wait --if-empty`. It skips when types and species already exist, so it is a no-op on routine syncs; otherwise the `worker` Deployment consumes the published tasks.
+- **Nightly CronJob**: `dispatcher` runs at 00:00 UTC (`dispatcher.schedule`) with `concurrencyPolicy: Forbid`.
 - **Manual trigger**:
   ```bash
-  kubectl create job --from=cronjob/refresh-db refresh-db-manual -n poke-db
+  kubectl create job --from=cronjob/dispatcher dispatcher-manual -n poke-db
   ```
+
+### 6a. Postgres (CloudNativePG)
+
+- The operator runs from `platform/cloudnative-pg` (Application `cloudnative-pg`, namespace `cnpg-system`, sync wave -2).
+- `apps/poke-db/templates/postgres.yaml` renders a `Cluster` named `postgres`: PG 16, database `poke` owned by role `poke`.
+  - Production: `instances: 2` (one primary, one streaming replica; CNPG promotes the replica on failure).
+  - Previews: `instances: 1` (`values-preview.yaml`).
+  - Resources and Postgres parameters come from `postgres.resources` and `postgres.parameters`. CNPG requires string parameter values.
+  - AppArmor: `postgres.podSecurityContext` sets `appArmorProfile: Unconfined` until the node's AppArmor problem is fixed; previews inherit it. Without it, Postgres dies in startup with `FATAL could not signal for checkpoint: Permission denied` (kernel: `apparmor="DENIED" operation="signal"`, also seen on `vault` and `frr-k8s`). Setting this field replaces CNPG's defaults, and the operator does not re-add `runAsNonRoot` or `fsGroup`, so keep UID, GID and `fsGroup` 26 and `runAsNonRoot` in that value.
+  - Primary restarts: deleting or restarting the primary, including through a drain, can refuse new connections for about 3 minutes. The smart shutdown waits up to `smartShutdownTimeout` (180s by default) while app pools hold sessions open; in the pre-merge test, promotion came 3m18s after the request. For planned work, switch over first: `kubectl cnpg promote postgres <replica-instance>` (needs the `cnpg` plugin).
+  - Storage: `postgres.storageClass: local-path-postgres` puts every instance's volume under `/home/k3s-postgres`; previews inherit it. The root disk is too small, and the Postgres image still pulls there. The class does not enforce `postgres.storageSize`, and the kubelet does not watch `/home`, so check `df -h /home` on the node yourself. `/home` can fill with no eviction or warning.
+- Services: `postgres-rw` (primary; the API, the workers and the `dispatcher-seed` hook use it via `DB_HOST`), `postgres-ro` (replicas only), `postgres-r` (any instance). The `dispatcher` CronJob sees `DB_HOST` through `api-config` but gets no `DB_PASSWORD`; only the seed hook does.
+- Credentials: VSO turns Vault `poke-db/postgres` into `postgres-superuser` and `poke-db/api` into `postgres-app`. Both are basic-auth Secrets with the `cnpg.io/reload` label, without which the operator does not notice a change. CNPG applies password changes itself, so these two need no `rolloutRestartTargets`. `poke-db-api-secret` and `poke-db-minio-secret` restart both `Deployment/api` and `Deployment/worker`, because both read those Secrets as env.
+- **Single node**: both instances run on the one k3s node, so the replica covers pod failure, not node or disk loss. CNPG creates a PodDisruptionBudget for the primary of every `Cluster`, previews included, so a normal `kubectl drain` of the node blocks on prod and on every open preview.
+  - **Production**: use `kubectl drain <node> --disable-eviction --ignore-daemonsets`, which deletes pods instead of evicting them and so bypasses all PDBs, previews included. Add `--delete-emptydir-data` if the drain asks for it. With one node, the pods stay Pending until `kubectl uncordon`. `spec.nodeMaintenanceWindow` does not help here: CNPG only removes the primary PDB when `instances` is 1.
+  - **Previews**: a one-instance `Cluster` drops its PDB under `nodeMaintenanceWindow` (`inProgress: true`, with `reusePVC` left at its default of `true`). The window is per `Cluster`, so to drain without `--disable-eviction` each preview needs its own, and prod still blocks.
+- **Cutover from the old Deployment**: follow the "PokeDB Postgres cutover runbook" in the README. `root-bootstrap` has no auto-sync, so the operator and `autoSync: false` on `poke-db-prod` (#111) and the `local-path-postgres` class (#112) must be live before the chart change reaches `main`; otherwise the automated prune deletes the old database. **From the moment the chart change is on `main` until the runbook's stage 3 starts, do not sync `poke-db-prod`, not even to ship an image promotion or from the UI: any sync is the cutover, with no dump taken.** Promotions do not deploy during that gap, so keep it short. Before the merge, and after stage 3 until `autoSync: false` is removed, promotions reach prod only through a manual `argocd app sync poke-db-prod`. Do not pass `--prune` or tick the UI's Prune checkbox, which has the same effect, until the runbook says so. The new cluster starts empty, and `dispatcher-seed` reseeds it from PokeAPI, so expect downtime while seeding (up to the hook's 2h deadline).
 
 ### 7. ArgoCD GitHub Notifications
 
@@ -114,7 +134,14 @@ Assume `kubectl` and `argocd` CLIs are configured and available in the execution
 kubectl get all -n poke-db
 kubectl rollout status deployment/api -n poke-db
 kubectl logs -n poke-db -l app=api -f
-kubectl logs -n poke-db job/refresh-db-seed
+kubectl logs -n poke-db job/dispatcher-seed     # only during the run or after a failure; the Job is deleted on success
+
+# Postgres (CloudNativePG)
+kubectl get cluster -n poke-db                    # ready instances, current primary
+kubectl get pods -n poke-db -L cnpg.io/instanceRole  # one primary, one replica
+kubectl describe cluster postgres -n poke-db
+kubectl get svc -n poke-db postgres-rw postgres-ro postgres-r
+kubectl logs -n cnpg-system deploy/cloudnative-pg -f
 
 # ArgoCD Application status
 argocd app get poke-db-prod
@@ -134,7 +161,7 @@ kubectl logs -n argocd -l app.kubernetes.io/name=argocd-notifications-controller
 ### 9. Namespace Safety & Finalizer Management
 
 - Always specify the target namespace explicitly (`-n poke-db`, `-n poke-db-pr-<N>`) in all commands and MCP queries to avoid modifying or reading the wrong environment.
-- If an ephemeral preview namespace (e.g. `poke-db-pr-<N>`) is stuck in `Terminating`, check for hanging finalizers on custom resources or PVCs before attempting raw metadata patching.
+- If an ephemeral preview namespace (e.g. `poke-db-pr-<N>`) is stuck in `Terminating`, check for hanging finalizers on custom resources (including the CNPG `Cluster`) or PVCs before attempting raw metadata patching. The operator in `cnpg-system` must be running to clean up `Cluster` resources.
 
 ---
 
@@ -145,4 +172,4 @@ kubectl logs -n argocd -l app.kubernetes.io/name=argocd-notifications-controller
 - **Never use `:latest` for production** — only `sha-<short>` tags are deployed.
 - **`values.yaml` images use `:latest`** — `values-prod.yaml` and the preview ApplicationSet override them with specific tags.
 - **The refresh binary is bundled in the API image** — both `poke-api` and `refresh-db` are built in the same Dockerfile (`../../../../poke-db/api/Dockerfile`).
-- **Postgres has no readiness probe** — the seed hook uses an init container to wait for connectivity.
+- **Postgres is operator-managed** — never add a Postgres Deployment, PVC or Service to `apps/poke-db`; change the CNPG `Cluster` through `postgres.*` values. The `wait-for-postgres` init containers wait for `postgres-rw` with `pg_isready` from the CNPG image.

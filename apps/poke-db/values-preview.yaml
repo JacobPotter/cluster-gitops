@@ -11,6 +11,16 @@
 namespace:
   manage: true
 
+# A single Postgres instance per preview: a replica only adds failover, which
+# short-lived previews do not need, and would double the database footprint.
+postgres:
+  instances: 1
+  parameters:
+    # No standby to keep WAL for. Saves real disk, since previews share /home.
+    # storageSize stays at the default: a preview seeds the same data, and
+    # local-path-postgres reserves nothing for the unused part.
+    wal_keep_size: "0"
+
 routes:
   # Previews are served over plain HTTP until the cert-manager certificate is
   # enabled (platform/gateway certificate.enabled): the current certificate
