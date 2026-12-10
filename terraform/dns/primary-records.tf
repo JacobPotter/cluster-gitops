@@ -2,8 +2,8 @@
 # they live in Git and every change is a reviewed PR.
 #
 # Mail moved to Google Workspace on 2026-12-10. The Google MX, verification TXT,
-# SPF and DKIM records below match the live zone. The remaining IONOS records
-# (_dmarc, autodiscover and three DKIM CNAMEs) stay until Google mail is verified.
+# SPF and DKIM records below match the live zone. The IONOS mail records are
+# removed; DMARC reports are sent to dmarc@webwizardssoftware.com.
 # Records deliberately not carried over from the full IONOS DNS export:
 # - argo, poke-db, *.poke-db: declared in main.tf (they now point at the apex,
 #   not at devopswiz.duckdns.org, so the DDNS job keeps them current);
@@ -50,28 +50,9 @@ locals {
     }
     dmarc = {
       name    = "_dmarc"
-      type    = "CNAME"
-      records = ["dmarc.ionos.com."]
-    }
-    autodiscover = {
-      name    = "autodiscover"
-      type    = "CNAME"
-      records = ["adsredir.ionos.info."]
-    }
-    dkim_s42582890 = {
-      name    = "s42582890._domainkey"
-      type    = "CNAME"
-      records = ["s42582890.dkim.ionos.com."]
-    }
-    dkim_s1_ionos = {
-      name    = "s1-ionos._domainkey"
-      type    = "CNAME"
-      records = ["s1.dkim.ionos.com."]
-    }
-    dkim_s2_ionos = {
-      name    = "s2-ionos._domainkey"
-      type    = "CNAME"
-      records = ["s2.dkim.ionos.com."]
+      type    = "TXT"
+      ttl     = 300
+      records = ["v=DMARC1; p=quarantine; rua=mailto:dmarc@webwizardssoftware.com"]
     }
   }
 }
