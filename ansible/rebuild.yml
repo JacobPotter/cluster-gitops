@@ -1,7 +1,8 @@
 # Rebuilds the single-node k3s cluster from scratch and hands off to Argo CD.
 #
 # DESTRUCTIVE: the `k3s` tag uninstalls k3s, which deletes every cluster
-# resource and all local-path volumes on the node.
+# resource and all local-path volumes on the node. Directories under
+# postgres_storage_path survive, unused; see ansible/README.md.
 #
 #   ansible-playbook rebuild.yml -K --ask-vault-pass                    # full rebuild
 #   ansible-playbook rebuild.yml -K --ask-vault-pass --skip-tags k3s    # re-run day-0 only
@@ -91,6 +92,16 @@
       ansible.builtin.command: /usr/local/bin/k3s-uninstall.sh
       when: k3s_uninstall_script.stat.exists
       changed_when: true
+
+    # Mode matches what the provisioner's setup script sets. Old volume directories
+    # are left in place on purpose; see ansible/README.md.
+    - name: Create the Postgres volume directory
+      ansible.builtin.file:
+        path: "{{ postgres_storage_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
 
     - name: Create k3s config directory
       ansible.builtin.file:

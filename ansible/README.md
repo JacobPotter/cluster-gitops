@@ -14,6 +14,19 @@ Long-lived AWS resources (KMS key, IAM policy) stay in Terraform: `terraform/vau
 Vault's configuration and baseline secrets (`terraform/vault-config`) and MinIO's buckets and service users
 (`terraform/minio-config`) are Terraform too; the playbook applies them.
 
+## Postgres volumes survive a rebuild
+
+`k3s-uninstall.sh` removes `/var/lib/rancher/k3s`, which holds the default `local-path` volumes, but it does not touch
+`/home/k3s-postgres` (`postgres_storage_path`), which holds the `local-path-postgres` volumes. After a rebuild, the old
+`pvc-*` directories stay there. Nothing uses them, because new volumes get new names, but they keep taking up disk.
+
+The playbook creates the directory and does not delete anything in it, because those directories may be the only copy
+of the old data. Once you know you don't need them, remove them on the node:
+
+```bash
+sudo sh -c 'ls -la /home/k3s-postgres && rm -rf /home/k3s-postgres/pvc-*'
+```
+
 ## Prerequisites (this machine)
 
 - `ansible-core` (`uv tool install ansible-core` or `brew install ansible`), `kubectl`, `jq`, `curl`, Terraform 1.11+ (`brew install hashicorp/tap/terraform`)

@@ -49,6 +49,7 @@ cluster-gitops/
 │   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
+│   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
 │   ├── minio/                               # MinIO S3 object storage
 │   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
@@ -312,6 +313,28 @@ Recovery keys (in your password manager) authorize recovery operations but **can
 
 ## Storage & Internal Services
 
+### Postgres volumes (`local-path-postgres`)
+Container images and default `local-path` volumes share the root filesystem, which is small. `platform/local-path-postgres`
+runs a second copy of the k3s provisioner, so Postgres volumes can live on `/home` instead:
+
+| | k3s default | `local-path-postgres` |
+|---|---|---|
+| StorageClass | `local-path` (default) | `local-path-postgres` (set it explicitly) |
+| Provisioner name | `rancher.io/local-path` | `cluster.local/local-path-postgres` |
+| Node path | `/var/lib/rancher/k3s/storage` | `/home/k3s-postgres` |
+| Config | `local-path-config` in `kube-system` | `local-path-postgres-config` in `local-path-postgres` |
+
+Both classes use `local` volumes, `WaitForFirstConsumer` binding and reclaim policy `Delete`.
+
+- **Nothing watches `/home`.** The kubelet only evicts on its own filesystems, which here means the root disk. `/home` can
+  fill with no eviction and no warning, and Postgres would then fail its writes. Check it with `df -h /home` on the node.
+- **PVC sizes are not enforced.** `local-path` ignores capacity on this class too, so the limit is the free space on `/home`.
+- **Images still go to the root disk.** A new Postgres image pulls onto `/`, not `/home`.
+- **Keep `/home` mounted.** If it isn't mounted, the provisioner creates volumes in that path on the root disk instead.
+- **Don't change `local-path-config`.** k3s rewrites it on every start, and adding a second path there would make the
+  default class pick between paths at random.
+- **Rebuilds** leave old volume directories behind; see [`ansible/README.md`](ansible/README.md).
+
 ### MinIO Object Storage
 MinIO provides internal S3-compatible object storage for cluster workloads.
 
@@ -511,6 +534,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
+| `local-path-postgres` | `platform/local-path-postgres` | `local-path-postgres` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |
 | `prometheus` | `platform/prometheus` | `monitoring` | 0 |
 | `grafana` | `platform/grafana` | `monitoring` | 0 |

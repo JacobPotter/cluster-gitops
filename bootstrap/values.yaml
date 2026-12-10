@@ -60,6 +60,11 @@ applications:
     namespace: argocd
     syncWave: 0
 
+  - name: local-path-postgres
+    path: platform/local-path-postgres
+    namespace: local-path-postgres
+    syncWave: 0
+
   - name: minio
     path: platform/minio
     namespace: minio

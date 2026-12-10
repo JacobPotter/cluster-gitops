@@ -1,0 +1,13 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.storageClass.name }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+  annotations:
+    # Read by the provisioner. Never the default class: that stays k3s's local-path.
+    defaultVolumeType: {{ .Values.storageClass.volumeType | quote }}
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: {{ .Values.provisionerName }}
+reclaimPolicy: {{ .Values.storageClass.reclaimPolicy }}
+volumeBindingMode: {{ .Values.storageClass.volumeBindingMode }}
