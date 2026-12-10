@@ -415,8 +415,9 @@ git checkout origin/feat/poke-db-cloudnative-pg -- platform/cloudnative-pg
 git diff origin/main...origin/feat/poke-db-cloudnative-pg -- bootstrap/values.yaml | git apply --index
 git diff --cached -- bootstrap/values.yaml    # only the cloudnative-pg entry and autoSync: false
 git commit -m "chore(poke-db): install CloudNativePG and pause prod auto-sync"
-# Push and merge this as its own PR, then:
-argocd app sync root-bootstrap
+# Push and merge this as its own PR. root-bootstrap may have other unsynced changes, so sync only these two:
+argocd app sync root-bootstrap \
+  --resource argoproj.io:Application:cloudnative-pg --resource argoproj.io:Application:poke-db-prod
 
 argocd app get poke-db-prod -o json | jq '.spec.syncPolicy.automated'    # must print null
 kubectl get crd clusters.postgresql.cnpg.io
@@ -507,7 +508,8 @@ kubectl exec -n poke-db deploy/postgres -- sh -c \
 Then load `https://poke-db.webwizardssoftware.com` and let one nightly dispatcher run pass.
 
 **Stage 5: finish.** This deletes the old database, so treat it as the point of no easy return. In one PR, remove
-`autoSync: false` from `poke-db-prod` and delete this runbook. After merging, run `argocd app sync root-bootstrap`.
+`autoSync: false` from `poke-db-prod` and delete this runbook. After merging, run
+`argocd app sync root-bootstrap --resource argoproj.io:Application:poke-db-prod`.
 `poke-db-prod` is automated again and prunes the old Deployment, Service, ConfigMap, VaultStaticSecret and `postgres-pvc`.
 Check with `kubectl get pvc -n poke-db`.
 
