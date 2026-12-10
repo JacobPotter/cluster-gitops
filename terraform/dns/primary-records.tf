@@ -1,8 +1,10 @@
-# Records carried over from the IONOS zone of var.primary_domain. These are public
-# DNS data, not secrets, so they live in Git and every change is a reviewed PR.
+# Records for var.primary_domain. These are public DNS data, not secrets, so
+# they live in Git and every change is a reviewed PR.
 #
-# Carried over from the full IONOS DNS export of 2026-12-10 (MX, SPF, _dmarc,
-# autodiscover and the three DKIM CNAMEs). Not carried over on purpose:
+# Mail moved to Google Workspace on 2026-12-10. The Google MX, verification TXT,
+# SPF and DKIM records below match the live zone. The remaining IONOS records
+# (_dmarc, autodiscover and three DKIM CNAMEs) stay until Google mail is verified.
+# Records deliberately not carried over from the full IONOS DNS export:
 # - argo, poke-db, *.poke-db: declared in main.tf (they now point at the apex,
 #   not at devopswiz.duckdns.org, so the DDNS job keeps them current);
 # - _domainconnect: IONOS Domain Connect helper, useless once DNS leaves IONOS.
@@ -12,6 +14,8 @@
 #
 # Notes:
 # - Leave out the apex A, NS and SOA, and the CNAMEs declared in main.tf.
+# - Never use "@" as a Route 53 record name for the apex; it creates a literal
+#   @ label (stored as \100), not the zone apex.
 # - Each element of records is a separate TXT record in the set (fine for SPF plus a
 #   verification TXT at one name, wrong for one DKIM key).
 # - A TXT character string holds at most 255 characters. Keep a long value (DKIM key) as
@@ -26,12 +30,23 @@ locals {
     mx = {
       name    = ""
       type    = "MX"
-      records = ["10 mx00.ionos.com.", "10 mx01.ionos.com."]
+      ttl     = 60
+      records = ["1 SMTP.GOOGLE.COM."]
     }
     spf = {
-      name    = ""
+      name = ""
+      type = "TXT"
+      ttl  = 60
+      records = [
+        "google-site-verification=85NZPEJM9Chyi__5ZpziNPUVP7aDWu29FdTiEBqWCYE",
+        "v=spf1 include:_spf.google.com ~all",
+      ]
+    }
+    dkim_google = {
+      name    = "google._domainkey"
       type    = "TXT"
-      records = ["v=spf1 include:_spf-us.ionos.com ~all"]
+      ttl     = 60
+      records = ["v=DKIM1;k=rsa;p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCscCG/7U62ncy1VAeP2Ha+QhG8O9KO6v0nDCcIeKTB/5w4ufNenc/qo7aw+c9TE2Q4Axx6Cm0SE52u+dtmYhMUUoDiilNT5RV7XuWT1mYduksBfAt9RbFi/o2RXUrwN/y1M6DuwTYTjnT+eO3OAM23sqKnOKXfm3Ps1DIbOAewtwIDAQAB"]
     }
     dmarc = {
       name    = "_dmarc"
