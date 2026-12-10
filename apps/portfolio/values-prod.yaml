@@ -2,4 +2,4 @@
 # do not edit them by hand.
 web:
   image:
-    tag: latest
+    tag: sha-0dc1d64
