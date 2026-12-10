@@ -3,7 +3,9 @@
 #
 # Mail moved to Google Workspace on 2026-12-10. The Google MX, verification TXT,
 # SPF and DKIM records below match the live zone. The IONOS mail records are
-# removed; DMARC reports are sent to dmarc@webwizardssoftware.com.
+# removed. DMARC starts at p=none (monitor only) and sends reports to
+# dmarc@webwizardssoftware.com; tighten to quarantine once reports show
+# Google mail passing SPF and DKIM.
 # Records deliberately not carried over from the full IONOS DNS export:
 # - argo, poke-db, *.poke-db: declared in main.tf (they now point at the apex,
 #   not at devopswiz.duckdns.org, so the DDNS job keeps them current);
@@ -52,7 +54,7 @@ locals {
       name    = "_dmarc"
       type    = "TXT"
       ttl     = 300
-      records = ["v=DMARC1; p=quarantine; rua=mailto:dmarc@webwizardssoftware.com"]
+      records = ["v=DMARC1; p=none; rua=mailto:dmarc@webwizardssoftware.com"]
     }
   }
 }
