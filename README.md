@@ -373,6 +373,11 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
 - **Production**: 2 instances, a primary and a streaming replica. CNPG promotes the replica if the primary fails.
   Both run on the single k3s node, so this protects against pod failure, not node or disk loss.
 - **Previews**: 1 instance (`values-preview.yaml`).
+- **AppArmor**: instances run `appArmorProfile: Unconfined` (`postgres.podSecurityContext`) until the node's AppArmor problem
+  is fixed. Without it, the first instance dies in startup with `FATAL could not signal for checkpoint: Permission denied`,
+  and the kernel logs `apparmor="DENIED" operation="signal"`. `vault` and `frr-k8s` show the same denials, so this is
+  node-wide. CNPG doesn't re-add `runAsNonRoot` or `fsGroup` when this field is set, so the values set them explicitly,
+  along with `runAsUser` and `runAsGroup`. Seccomp stays `RuntimeDefault`.
 - **Footprint**: `50m` CPU and `256Mi` memory requested per instance, `512Mi` memory limit, `shared_buffers: 32MB`,
   `max_connections: 100` (`postgres.resources` and `postgres.parameters` in values). Production totals `512Mi` requested
   and `1Gi` limit; each preview adds `256Mi` and `512Mi`.
@@ -495,8 +500,9 @@ argocd app sync $NS    # blocks until the seed hook has finished
    - no permission errors, since the app now connects as `poke` and not as the superuser.
 
    Otherwise raise `postgres.resources.limits.memory` or `postgres.storageSize` and repeat.
-2. **Clean stop and failover.** The old Deployment carried unconfined AppArmor and seccomp profiles, a signal trap and a
-   stale-PID cleanup, and the CNPG `Cluster` has none of them. Run this after the seed. CNPG advises switching over rather
+2. **Clean stop and failover.** The old Deployment carried unconfined AppArmor and seccomp profiles, extra capabilities, a
+   signal trap and a stale-PID cleanup. The CNPG `Cluster` keeps only the unconfined AppArmor profile, because Postgres
+   fails at startup without it on this node, so this tests whether the rest were still needed. Run this after the seed. CNPG advises switching over rather
    than deleting a primary, because of the risk of data loss, so do this only on the throwaway app.
    ```bash
    kubectl get pods -n $NS -L cnpg.io/instanceRole

@@ -25,6 +25,8 @@ spec:
   postgresql:
     parameters:
       {{- toYaml .Values.postgres.parameters | nindent 6 }}
+  podSecurityContext:
+    {{- toYaml .Values.postgres.podSecurityContext | nindent 4 }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
   storage:

@@ -51,6 +51,22 @@ postgres:
   # Per instance; each instance gets its own PVC. The class does not enforce this,
   # so the real limit is free space on /home, which the kubelet does not watch.
   storageSize: 2Gi
+  # Needed until the node's AppArmor problem is fixed. Under the default profile,
+  # postgres-1 dies in startup with "FATAL could not signal for checkpoint:
+  # Permission denied", and the kernel logs apparmor="DENIED" operation="signal"
+  # profile="cri-containerd.apparmor.d" peer="cri-containerd.apparmor.d//&unconfined".
+  # vault and frr-k8s show the same denials, so this is node-wide.
+  # Setting this field replaces CNPG's defaults: the operator fills runAsUser,
+  # runAsGroup and seccompProfile back in, but not runAsNonRoot or fsGroup, so
+  # these are CNPG's default values, spelled out. seccompProfile stays
+  # RuntimeDefault.
+  podSecurityContext:
+    appArmorProfile:
+      type: Unconfined
+    runAsUser: 26
+    runAsGroup: 26
+    runAsNonRoot: true
+    fsGroup: 26
   # Sized for one full seed; re-check with the README's pre-merge test.
   # CNPG sets restart_after_crash=off, so one OOM-killed backend restarts the
   # instance. Requests are below limits (Burstable) to keep the node footprint
