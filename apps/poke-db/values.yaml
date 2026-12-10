@@ -67,7 +67,7 @@ postgres:
     runAsGroup: 26
     runAsNonRoot: true
     fsGroup: 26
-  # Sized for one full seed; re-check with the README's pre-merge test.
+  # Sized from a full seed and a full refresh, which peaked near 300Mi (sampled).
   # CNPG sets restart_after_crash=off, so one OOM-killed backend restarts the
   # instance. Requests are below limits (Burstable) to keep the node footprint
   # small.
