@@ -4,7 +4,7 @@ tlsSecretName: webwizardssoftware-tls
 
 # Wildcard certificate for the HTTPS listener, issued into tlsSecretName by
 # cert-manager (platform/cert-manager). A wildcard matches one label, so
-# *.poke-db is listed for the PR previews. jacobpotter.io is the planned
+# *.poke-db is listed for the PR previews. jacoblpotter.me is the planned
 # personal domain (terraform/dns var.personal_domain); change it here too if
 # another name is registered.
 # Disabled by default: the gateway auto-syncs, and an enabled Certificate
@@ -21,15 +21,15 @@ certificate:
     - webwizardssoftware.com
     - "*.webwizardssoftware.com"
     - "*.poke-db.webwizardssoftware.com"
-    - jacobpotter.io
-    - "*.jacobpotter.io"
+    - jacoblpotter.me
+    - "*.jacoblpotter.me"
   # Redirected from HTTP to HTTPS only while the certificate is enabled: the
   # current certificate does not cover them. The wildcard covers the poke-db
   # previews (pr-N.poke-db.webwizardssoftware.com).
   httpsRedirectHosts:
     - "*.poke-db.webwizardssoftware.com"
-    - jacobpotter.io
-    - www.jacobpotter.io
+    - jacoblpotter.me
+    - www.jacoblpotter.me
 
 # Public hostnames always redirected from HTTP to HTTPS (301).
 httpsRedirectHosts:

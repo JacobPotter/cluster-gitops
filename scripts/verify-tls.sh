@@ -9,7 +9,7 @@
 # certificate that is issued by Let's Encrypt, lists HOST in its SANs (exact or
 # one-label wildcard) and does not expire within the -d window.
 # Default hosts: webwizardssoftware.com argo.webwizardssoftware.com
-#   pr-42.poke-db.webwizardssoftware.com jacobpotter.io
+#   pr-42.poke-db.webwizardssoftware.com jacoblpotter.me
 #
 # Options:
 #   -c ADDR  Connect to ADDR instead of resolving HOST (e.g. the Gateway VIP
@@ -21,7 +21,7 @@
 # Examples:
 #   scripts/verify-tls.sh
 #   scripts/verify-tls.sh -s -c 192.168.0.213
-#   scripts/verify-tls.sh -d 60 portfolio.webwizardssoftware.com www.jacobpotter.io
+#   scripts/verify-tls.sh -d 60 portfolio.webwizardssoftware.com www.jacoblpotter.me
 set -euo pipefail
 
 connect=""
@@ -47,7 +47,7 @@ case "$days" in ''|*[!0-9]*) echo "-d needs a whole number of days" >&2; exit 2 
 hosts=("$@")
 if [ ${#hosts[@]} -eq 0 ]; then
   hosts=(webwizardssoftware.com argo.webwizardssoftware.com
-         pr-42.poke-db.webwizardssoftware.com jacobpotter.io)
+         pr-42.poke-db.webwizardssoftware.com jacoblpotter.me)
 fi
 
 command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 2; }

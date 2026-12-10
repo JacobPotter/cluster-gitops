@@ -67,8 +67,8 @@ ddns:
       zone: webwizardssoftware.com
     # Add once the registered zone is adopted (personal_domain_zone_id in
     # terraform/dns, docs/route53-cutover.md); until then the job would fail on it.
-    # - name: jacobpotter.io
-    #   zone: jacobpotter.io
+    # - name: jacoblpotter.me
+    #   zone: jacoblpotter.me
   serviceAccount: ddns-updater
   # Vault dns/ddns -> Secret ddns-route53 (access-key-id, secret-access-key).
   vault:
