@@ -24,7 +24,7 @@ variable "primary_domain" {
 variable "zone_export_complete" {
   description = "Cutover gate. Set to true only in a reviewed commit, after the full IONOS zone export is in primary-records.tf and scripts/verify-dns-zone.sh -c passes against the Route53 nameservers (docs/route53-cutover.md, section 2)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "personal_domain" {
