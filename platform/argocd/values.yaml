@@ -21,3 +21,19 @@ vault:
   secrets:
     - name: argocd-notifications-secret
       path: argocd/notifications
+    # The same GitHub App, in the key format the ApplicationSet pullRequest
+    # generator expects (github.appSecretName), for previews of private repos
+    # such as JacobPotter/jacobpotter-portfolio.
+    - name: argocd-applicationset-github-app
+      path: argocd/notifications
+      transformation:
+        excludeRaw: true
+        excludes:
+          - .*
+        templates:
+          githubAppID:
+            text: '{{ get .Secrets "github-app-id" }}'
+          githubAppInstallationID:
+            text: '{{ get .Secrets "github-installation-id" }}'
+          githubAppPrivateKey:
+            text: '{{ get .Secrets "github-privateKey" }}'

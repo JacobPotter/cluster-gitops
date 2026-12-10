@@ -36,7 +36,7 @@ locals {
     }
     "portfolio" = {
       service_accounts = ["portfolio-sa"]
-      namespaces       = ["portfolio"]
+      namespaces       = ["portfolio", "portfolio-pr-*"]
       policy           = "portfolio-policy"
     }
     "cert-manager" = {

@@ -1,0 +1,5 @@
+{{- /*
+Loaded verbatim from files/ because the ApplicationSet uses its own Go-template
+syntax ({{.number}}) that Helm must not evaluate.
+*/ -}}
+{{ .Files.Get "files/portfolio-previews.yaml" }}

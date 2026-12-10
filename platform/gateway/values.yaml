@@ -28,6 +28,7 @@ certificate:
     - "*.poke-db.webwizardssoftware.com"
     - jacoblpotter.me
     - www.jacoblpotter.me
+    - "*.jacoblpotter.me"   # portfolio PR previews (pr-N.jacoblpotter.me)
 
 # Public hostnames always redirected from HTTP to HTTPS (301).
 httpsRedirectHosts:

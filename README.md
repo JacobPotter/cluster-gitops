@@ -59,8 +59,9 @@ cluster-gitops/
 ├── bootstrap/                               # App-of-Apps Helm chart
 │   ├── root-app.yaml                        # Root Application (apply once on a fresh cluster)
 │   ├── values.yaml                          # The list of Applications (path, namespace, sync wave, ...)
-│   ├── files/poke-db-previews.yaml          # ApplicationSet for PR previews
-│   └── templates/                           # Renders Applications, root app, ApplicationSet
+│   ├── files/poke-db-previews.yaml          # ApplicationSet for poke-db PR previews
+│   ├── files/portfolio-previews.yaml        # ApplicationSet for portfolio PR previews
+│   └── templates/                           # Renders Applications, root app, ApplicationSets
 ├── ansible/                                 # Day-0 cluster rebuild (k3s, Argo CD, bootstrap Secrets, Vault init)
 │   ├── rebuild.yml
 │   └── inventory/                           # Node, versions, k3s flags; secrets.yml (git-ignored, ansible-vault)
@@ -549,6 +550,13 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
    - Previews are served over plain HTTP. The gateway certificate covers only `*.webwizardssoftware.com` (one label),
      so `pr-<N>.poke-db.webwizardssoftware.com` has no valid certificate; HTTPS loads only after a certificate warning.
    - Removing the `preview` label or closing the PR automatically destroys the preview environment.
+   - The portfolio works the same way (`bootstrap/files/portfolio-previews.yaml`): PRs in the private
+     `JacobPotter/jacobpotter-portfolio` labeled `preview` get `portfolio-pr-<N>` from `apps/portfolio` with
+     `values-preview.yaml`, the `pr-<N>` image, and `https://pr-<N>.jacoblpotter.me` (covered by the `*.jacoblpotter.me`
+     certificate and DNS record). Because the repo is private, the generator authenticates with the Argo CD GitHub App
+     through `argocd-applicationset-github-app`, synced from `secret/argocd/notifications` by `platform/argocd`; the App
+     installation must include the portfolio repo with read access to pull requests. The Vault `portfolio` role also
+     binds `portfolio-pr-*`, so each preview gets its own `ghcr-pull` Secret.
 
 ---
 
@@ -583,6 +591,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
+| `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
 
 Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)
 use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge once the CRDs exist.

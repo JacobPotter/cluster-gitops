@@ -1,5 +1,11 @@
 # Shared defaults for the portfolio site.
-# Environment files: values-prod.yaml (CI-managed image tag).
+# Environment files: values-prod.yaml (CI-managed image tag), values-preview.yaml
+# (per-PR previews from bootstrap/files/portfolio-previews.yaml).
+
+namespace:
+  # Render the release Namespace (templates/namespace.yaml) so deleting the
+  # Application deletes it. Previews only; keep false in production.
+  manage: false
 
 web:
   image:

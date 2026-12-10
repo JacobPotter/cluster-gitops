@@ -1,0 +1,13 @@
+# Per-PR preview environment overrides.
+# The portfolio-previews ApplicationSet (bootstrap/files/portfolio-previews.yaml)
+# also sets, per pull request N:
+#   web.image.tag: pr-N
+#   routes.hostPrefix: "pr-N."   -> pr-N.jacoblpotter.me
+
+# Own the portfolio-pr-N namespace, so closing the PR (which deletes the
+# Application) removes the namespace instead of leaving it behind.
+namespace:
+  manage: true
+
+# The www redirect belongs to production only; a preview must not claim it.
+hostRedirects: []
