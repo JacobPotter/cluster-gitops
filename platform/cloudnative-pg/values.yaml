@@ -1,0 +1,4 @@
+# Values for the upstream CloudNativePG operator chart.
+cloudnative-pg:
+  crds:
+    create: true
