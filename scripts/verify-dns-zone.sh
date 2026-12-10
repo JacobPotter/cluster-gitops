@@ -25,7 +25,7 @@
 #   scripts/verify-dns-zone.sh -I -s ns-123.awsdns-45.com -c ns1050.ui-dns.com \
 #     -r ionos-records.txt webwizardssoftware.com:argo,poke-db,portfolio,pr-42.poke-db
 #   # After the switch (and after the transfer):
-#   scripts/verify-dns-zone.sh webwizardssoftware.com:argo,poke-db,portfolio,pr-42.poke-db jacobpotter.io:www
+#   scripts/verify-dns-zone.sh webwizardssoftware.com:argo,poke-db,portfolio,pr-42.poke-db jacoblpotter.me:www
 set -euo pipefail
 
 servers=()

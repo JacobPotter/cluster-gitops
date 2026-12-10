@@ -161,7 +161,7 @@ graph TD
   - External stack with local state, like `terraform/vault-kms`; not run by `scripts/apply-terraform.sh`.
   - `webwizardssoftware.com` zone built from the full IONOS export; the `zone_export_complete` gate and `scripts/verify-dns-zone.sh -c` guard the nameserver switch at IONOS.
   - Registration transferred from IONOS with the auth code, then managed by `aws_route53domains_registered_domain` (`manage_registration`).
-  - Personal domain (`personal_domain`, default `jacobpotter.io`) registered with the CLI; its auto-created zone is adopted with an `import` block (`personal_domain_zone_id`).
+  - Personal domain (`personal_domain`, default `jacoblpotter.me`) registered with the CLI; its auto-created zone is adopted with an `import` block (`personal_domain_zone_id`).
 - **Milestone 3.2: Declarative Records & DDNS**
   - Apex A records (TTL 300, `ignore_changes = [records]`) owned by the DDNS CronJob; `argo`, `poke-db`, `portfolio`, `*.poke-db` and `www.<personal>` are CNAMEs to their apex.
   - `vault` and `minio` stay LAN-only (no public records).

@@ -132,7 +132,7 @@ check_tls_cutover_pairing() {
     status=1
   fi
   if [[ "$certificate_enabled" != "$portfolio_cutover" ]]; then
-    echo "TLS cutover mismatch: platform/gateway/values.yaml and apps/portfolio/values.yaml must switch together (add jacobpotter.io hosts only when enabling the Certificate)." >&2
+    echo "TLS cutover mismatch: platform/gateway/values.yaml and apps/portfolio/values.yaml must switch together (add jacoblpotter.me hosts only when enabling the Certificate)." >&2
     status=1
   fi
 

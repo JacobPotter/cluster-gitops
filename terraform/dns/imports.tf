@@ -7,3 +7,12 @@ import {
   to = module.personal[0].aws_route53_zone.this
   id = each.value
 }
+
+# The registrar created this domain separately; import its settings before
+# enabling Terraform management so the plan cannot attempt to register it again.
+import {
+  for_each = var.manage_personal_registration ? toset([var.personal_domain]) : toset([])
+
+  to = aws_route53domains_registered_domain.personal[0]
+  id = each.value
+}

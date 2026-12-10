@@ -4,6 +4,12 @@ variable "aws_region" {
   default     = "us-east-2"
 }
 
+variable "aws_account_id" {
+  description = "AWS account that owns the DNS zones and IAM users."
+  type        = string
+  default     = "124393376418"
+}
+
 variable "home_ip" {
   description = "Initial apex A value for every zone (current home IP: curl -s https://checkip.amazonaws.com). Ignored after creation: the DDNS CronJob owns it."
   type        = string
@@ -24,13 +30,13 @@ variable "zone_export_complete" {
 variable "personal_domain" {
   description = "Personal domain registered in Route53 Domains for the portfolio."
   type        = string
-  default     = "jacobpotter.io"
+  default     = "jacoblpotter.me"
 }
 
 variable "personal_domain_zone_id" {
   description = "ID of the hosted zone that register-domain created for personal_domain. While null the personal zone is not managed at all (avoids creating a duplicate zone); once set, imports.tf adopts it."
   type        = string
-  default     = null
+  default     = "Z07360395A0XL0B1VIZD"
 
   validation {
     condition     = var.personal_domain_zone_id == null || can(regex("^Z[A-Z0-9]+$", var.personal_domain_zone_id))
@@ -53,5 +59,5 @@ variable "manage_registration" {
 variable "manage_personal_registration" {
   description = "Manage the personal_domain registration (nameservers, auto-renew). Set to true only after register-domain has succeeded and personal_domain_zone_id is set."
   type        = bool
-  default     = false
+  default     = true
 }
