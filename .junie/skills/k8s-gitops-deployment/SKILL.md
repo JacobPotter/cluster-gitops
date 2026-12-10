@@ -108,9 +108,11 @@ cluster-gitops/
   - Previews: `instances: 1` (`values-preview.yaml`).
   - Resources and Postgres parameters come from `postgres.resources` and `postgres.parameters`. CNPG requires string parameter values.
 - Services: `postgres-rw` (primary; the API, worker and dispatcher use it via `DB_HOST`), `postgres-ro` (replicas only), `postgres-r` (any instance).
-- Credentials: VSO turns Vault `poke-db/postgres` into `postgres-superuser` and `poke-db/api` into `postgres-app`. Both are basic-auth Secrets. CNPG applies password changes itself, so they need no `rolloutRestartTargets`.
-- **Single node**: both instances run on the one k3s node, so the replica covers pod failure, not node or disk loss. With 2 instances CNPG creates a PodDisruptionBudget for the primary, so `kubectl drain` of the node may block. Use `kubectl drain --disable-eviction`, or set `spec.nodeMaintenanceWindow` (`inProgress: true`) on the Cluster first.
-- **Cutover from the old Deployment**: the first prod sync prunes the old `postgres` Deployment and PVC. The new cluster starts empty, and `dispatcher-seed` reseeds it from PokeAPI, so expect downtime while seeding (up to the hook's 2h deadline).
+- Credentials: VSO turns Vault `poke-db/postgres` into `postgres-superuser` and `poke-db/api` into `postgres-app`. Both are basic-auth Secrets with the `cnpg.io/reload` label, without which the operator does not notice a change. CNPG applies password changes itself, so these two need no `rolloutRestartTargets`. `poke-db-api-secret` and `poke-db-minio-secret` restart both `Deployment/api` and `Deployment/worker`, because both read those Secrets as env.
+- **Single node**: both instances run on the one k3s node, so the replica covers pod failure, not node or disk loss. CNPG creates a PodDisruptionBudget for the primary of every `Cluster`, previews included, so a normal `kubectl drain` of the node blocks on prod and on every open preview.
+  - **Production**: use `kubectl drain <node> --disable-eviction --ignore-daemonsets`, which deletes pods instead of evicting them and so bypasses all PDBs, previews included. Add `--delete-emptydir-data` if the drain asks for it. With one node, the pods stay Pending until `kubectl uncordon`. `spec.nodeMaintenanceWindow` does not help here: CNPG only removes the primary PDB when `instances` is 1.
+  - **Previews**: a one-instance `Cluster` drops its PDB under `nodeMaintenanceWindow` (`inProgress: true`, with `reusePVC` left at its default of `true`). The window is per `Cluster`, so to drain without `--disable-eviction` each preview needs its own, and prod still blocks.
+- **Cutover from the old Deployment**: follow the "PokeDB Postgres cutover runbook" in the README. `root-bootstrap` has no auto-sync, so the operator and `autoSync: false` on `poke-db-prod` must be live before the chart change reaches `main`; otherwise the automated prune deletes the old database. While `autoSync: false` is set, promotions reach prod only through `argocd app sync poke-db-prod`. Do not pass `--prune` until the runbook says so. The new cluster starts empty, and `dispatcher-seed` reseeds it from PokeAPI, so expect downtime while seeding (up to the hook's 2h deadline).
 
 ### 7. ArgoCD GitHub Notifications
 
@@ -132,7 +134,7 @@ kubectl logs -n poke-db job/dispatcher-seed
 
 # Postgres (CloudNativePG)
 kubectl get cluster -n poke-db                    # ready instances, current primary
-kubectl get pods -n poke-db -L role               # one primary, one replica
+kubectl get pods -n poke-db -L cnpg.io/instanceRole  # one primary, one replica
 kubectl describe cluster postgres -n poke-db
 kubectl get svc -n poke-db postgres-rw postgres-ro postgres-r
 kubectl logs -n cnpg-system deploy/cloudnative-pg -f

@@ -228,7 +228,7 @@ kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/postgres
 kubectl exec -it -n vault vault-0 -- vault kv put -mount=secret poke-db/api \
   DB_PASSWORD="<new-api-db-password>"
 ```
-*Note: VSO also writes these values into the `postgres-superuser` and `postgres-app` basic-auth Secrets (users `postgres` and `poke`) read by the CloudNativePG `Cluster`. CNPG updates the role passwords itself, so no Postgres pods restart. `poke-db-api-secret` still declares `rolloutRestartTargets` for `Deployment/api`, so the API rolls out with the new `DB_PASSWORD`.*
+*Note: VSO also writes these values into the `postgres-superuser` and `postgres-app` basic-auth Secrets (users `postgres` and `poke`) read by the CloudNativePG `Cluster`. Both Secrets carry the `cnpg.io/reload` label, so the operator notices the change and CNPG updates the role passwords itself, with no Postgres restart. `poke-db-api-secret` declares `rolloutRestartTargets` for `Deployment/api` and `Deployment/worker`, the two Deployments that read `DB_PASSWORD` as env. VSO syncs each Secret separately, so expect brief authentication errors while the role password and the rollouts catch up. Jobs read the password when they start and need no restart.*
 
 ##### B. MinIO Object Storage Secrets (`platform/minio`)
 MinIO root credentials configure admin authentication for the S3 API and web console.
@@ -335,12 +335,13 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   Each user can read and write only its own bucket. A Vault secret holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `S3_ENDPOINT`, `S3_BUCKET` and `S3_REGION`. Vault is the source of each user's secret: Terraform writes a random value
   there (write-only, never in state) and sets the MinIO user from it, so a recreated user always matches Vault. To rotate
-  both users: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`.
+  both users: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`. For `poke-db-minio-secret`,
+  VSO then restarts `Deployment/api` and `Deployment/worker` through `rolloutRestartTargets`.
 
-  **poke-db consumption** (`apps/poke-db`, helper `poke-db.s3Env`): the API Deployment, `refresh-db` CronJob and
-  `refresh-db-seed` hook read `poke-db-minio-secret` and map `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` to the app's
-  `S3_ACCESS_KEY`/`S3_SECRET_KEY`. The API marks the Secret optional (it serves everything but `/api/v1/assets/*`
-  without it); the refresh jobs require it. Production writes keys at the bucket root; each preview sets
+  **poke-db consumption** (`apps/poke-db`, helper `poke-db.s3Env`): the API and worker Deployments read
+  `poke-db-minio-secret` and map `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` to the app's
+  `S3_ACCESS_KEY`/`S3_SECRET_KEY`. Both mark the Secret optional (the API serves everything but `/api/v1/assets/*`
+  without it). Production writes keys at the bucket root; each preview sets
   `assets.prefix: previews/pr-<N>/`, so the lifecycle rule above cleans up preview assets. To mirror assets for an
   already-seeded database without a full refresh:
   ```bash
@@ -372,17 +373,158 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
 - **Production**: 2 instances, a primary and a streaming replica. CNPG promotes the replica if the primary fails.
   Both run on the single k3s node, so this protects against pod failure, not node or disk loss.
 - **Previews**: 1 instance (`values-preview.yaml`).
-- **Footprint**: `50m` CPU and `128Mi` memory requested per instance, `256Mi` memory limit, `shared_buffers: 32MB`,
-  `max_connections: 50` (`postgres.resources` and `postgres.parameters` in values).
+- **Footprint**: `50m` CPU and `256Mi` memory requested per instance, `512Mi` memory limit, `shared_buffers: 32MB`,
+  `max_connections: 100` (`postgres.resources` and `postgres.parameters` in values). Production totals `512Mi` requested
+  and `1Gi` limit; each preview adds `256Mi` and `512Mi`.
+- **Storage**: `2Gi` per instance. k3s `local-path` does not enforce PVC capacity, so the real limit is the node's disk.
+  WAL can reach PostgreSQL's default `max_wal_size` (1GB, a soft limit). `max_slot_wal_keep_size: 1GB` stops a stuck
+  replication slot from retaining more than that; past the cap the replica loses its slot and needs re-cloning.
+  Production sets `wal_keep_size: 128MB` and previews `0`, since they have no replica.
 - **Services**: `postgres-rw` (primary; used by the API, worker and dispatcher), `postgres-ro` (replicas only), `postgres-r`
   (any instance).
-- **Cutover from the old Deployment**: the first sync drops the old Postgres volume and the PostSync seed hook reseeds
-  the empty database from PokeAPI, so the API has no data until seeding finishes. Sync at a quiet time.
+- **Cutover from the old Deployment**: the new database starts empty and the PostSync seed hook reseeds it from PokeAPI.
+  Follow the [cutover runbook](#pokedb-postgres-cutover-runbook); merging without it can delete the old database.
 
 ```bash
 kubectl get cluster -n poke-db                 # instances ready, current primary
-kubectl get pods -n poke-db -L role            # one primary, one replica
+kubectl get pods -n poke-db -L cnpg.io/instanceRole   # one primary, one replica
 kubectl logs -n cnpg-system deploy/cloudnative-pg
+```
+
+### PokeDB Postgres cutover runbook
+
+Use this once, to move production from the old Postgres Deployment to the CNPG `Cluster`. Remove it in stage 5.
+
+**What the repo does and does not protect.** There is no health gate in front of an automated prune. `poke-db-prod`
+normally auto-syncs with prune, so if it is still automated when the chart change reaches `main`, Argo CD deletes the old
+Deployment and `postgres-pvc` with no backup. `bootstrap/values.yaml` sets `autoSync: false` on `poke-db-prod`, but
+`root-bootstrap` has no sync policy in Git, so that setting only takes effect after someone syncs `root-bootstrap`. The
+same goes for the `cloudnative-pg` Application: without that sync, the operator and CRDs do not exist. So **do not merge
+the chart change until stage 1 is done and verified.** Nothing in the repo enforces this order.
+
+Previews are not protected at all. They track `main` and auto-sync with prune, so merging the chart change replaces every
+open preview's database at once.
+
+**Before merging: stage 1, then the tests.**
+
+**Stage 1: install the operator and make `poke-db-prod` manual.** This changes no poke-db resource.
+
+```bash
+git switch -c chore/poke-db-cnpg-prep origin/main
+git checkout origin/feat/poke-db-cloudnative-pg -- platform/cloudnative-pg bootstrap/values.yaml
+git commit -m "chore(poke-db): install CloudNativePG and pause prod auto-sync"
+# Push and merge this as its own PR, then:
+argocd app sync root-bootstrap
+
+argocd app get poke-db-prod -o json | jq '.spec.syncPolicy.automated'    # must print null
+kubectl get crd clusters.postgresql.cnpg.io
+kubectl rollout status -n cnpg-system deploy/cloudnative-pg
+```
+
+**Pre-merge tests.** These run the branch on a throwaway preview, since real previews track `main`. Number 9999 stays
+inside the Vault role's `poke-db-pr-*` namespaces. Use the image tag from `values-prod.yaml`.
+
+```bash
+NS=poke-db-pr-9999
+argocd app create $NS --project default \
+  --repo https://github.com/JacobPotter/cluster-gitops.git --revision feat/poke-db-cloudnative-pg --path apps/poke-db \
+  --release-name $NS --values values.yaml --values values-preview.yaml \
+  --helm-set api.image.tag=<tag> --helm-set frontend.image.tag=<tag> \
+  --helm-set routes.hostPrefix=pr-9999. --helm-set assets.prefix=previews/pr-9999/ \
+  --dest-server https://kubernetes.default.svc --dest-namespace $NS --sync-option CreateNamespace=true
+argocd app sync $NS    # returns when the seed hook has finished
+```
+
+1. **Full seed sizing.** While the seed runs, sample memory and connections. When it ends, check restarts and disk.
+   ```bash
+   kubectl top pod -n $NS postgres-1 --containers
+   kubectl exec -n $NS postgres-1 -c postgres -- psql -c \
+     "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'"
+   kubectl get pod -n $NS postgres-1 -o jsonpath='{.status.containerStatuses[0].restartCount}{"\n"}'
+   kubectl exec -n $NS postgres-1 -c postgres -- \
+     du -sh /var/lib/postgresql/data/pgdata /var/lib/postgresql/data/pgdata/pg_wal
+   ```
+   Pass: no restarts, memory stays under about 400Mi, connections well under 100, and `pgdata` (which includes `pg_wal`)
+   well under 2Gi. Otherwise raise `postgres.resources.limits.memory` or `postgres.storageSize` and repeat. Also check the
+   seed logs for permission errors, since the app now connects as `poke` and not as the superuser. This test has no
+   replica, so it does not exercise the replication slot.
+2. **Clean stop.** The old Deployment carried unconfined AppArmor and seccomp profiles, a signal trap and a stale-PID
+   cleanup, and the CNPG `Cluster` has none of them. In one terminal, follow the logs. In another, time the delete.
+   ```bash
+   kubectl logs -n $NS postgres-1 -c postgres -f
+   time kubectl delete pod -n $NS postgres-1
+   ```
+   Pass: the logs show `database system is shut down`, the delete returns within about 3 minutes (CNPG's smart shutdown
+   waits up to 180s for open sessions), and the replacement pod's logs do **not** show
+   `database system was not properly shut down`. A delete that hangs towards CNPG's 1800s `stopDelay` is a failure: **do
+   not merge**.
+3. Clean up: `argocd app delete $NS --cascade --yes`.
+
+**Stage 2: merge this PR.** `poke-db-prod` goes OutOfSync and nothing changes in production.
+
+- Every open preview rebuilds and reseeds at the same time, on one node. List them with
+  `argocd app list | grep poke-db-pr-`. To limit the load, remove their labels first
+  (`gh pr edit <N> --repo JacobPotter/poke-db --remove-label preview`, which deletes that preview) and re-add them one at
+  a time afterwards.
+- A preview whose sync fails will not auto-retry on the same commit. Run `argocd app sync poke-db-pr-<N>`.
+
+**Stage 3: cut over production.** Allow up to 2 hours (the seed hook's deadline), and keep it clear of the nightly
+dispatcher at 00:00 UTC. Back up the old database first:
+
+```bash
+DUMP=poke-db-pre-cnpg-$(date +%Y%m%d%H%M).dump
+kubectl exec -n poke-db deploy/postgres -- sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres -d postgres -Fc' > "$DUMP"
+kubectl exec -i -n poke-db deploy/postgres -- pg_restore --list < "$DUMP" | head    # must list the tables
+```
+
+Keep the dump out of this repo. Then sync, **without `--prune`**, so the old Deployment and `postgres-pvc` stay in place:
+
+```bash
+argocd app sync poke-db-prod
+```
+
+The API and workers roll onto `postgres-rw` once the `Cluster` is ready. Argo CD's built-in `Cluster` health check holds the
+PostSync seed until the `Cluster` is healthy. The API serves an empty database until the seed fills it, which is the
+downtime. The app stays OutOfSync afterwards because the old resources still need pruning; that is expected.
+
+**Stage 4: verify.**
+
+```bash
+kubectl get cluster -n poke-db                                  # Cluster in healthy state, 2 ready
+kubectl get pods -n poke-db -L cnpg.io/instanceRole             # one primary, one replica
+kubectl exec -n poke-db postgres-1 -c postgres -- psql -c \
+  "SELECT slot_name, active, wal_status FROM pg_replication_slots"
+# Approximate row counts, new database then old. They should broadly match.
+Q="SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname"
+kubectl exec -n poke-db postgres-1 -c postgres -- psql -d poke -c "$Q"
+kubectl exec -n poke-db deploy/postgres -- sh -c \
+  "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -h 127.0.0.1 -U postgres -d postgres -c \"$Q\""
+```
+
+Then load `https://poke-db.webwizardssoftware.com` and let one nightly dispatcher run pass.
+
+**Stage 5: finish.** This deletes the old database, so treat it as the point of no easy return. In one PR, remove
+`autoSync: false` from `poke-db-prod` and delete this runbook. After merging, run `argocd app sync root-bootstrap`.
+`poke-db-prod` is automated again and prunes the old Deployment, Service, ConfigMap, VaultStaticSecret and `postgres-pvc`.
+Check with `kubectl get pvc -n poke-db`.
+
+**Rollback before stage 5.** The old database is untouched, and whatever was written to the new one is lost. Revert the
+merge of this PR in a new PR. `bootstrap/values.yaml` came in through stage 1, so the revert keeps the operator and
+`autoSync: false`. Previews revert with it and reseed again.
+
+```bash
+git revert -m 1 <merge-sha-of-this-PR>
+# After the revert reaches main:
+argocd app sync poke-db-prod --prune    # prunes the Cluster and leaves the old Postgres alone
+```
+
+**Rollback after stage 5.** The old volume is gone, so the dump is the only copy. Revert this PR the same way; Argo CD
+recreates the old Deployment on a new, empty volume and seeds it. When the seed has finished, restore over it:
+
+```bash
+kubectl exec -i -n poke-db deploy/postgres -- sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres -d postgres --clean --if-exists' < "$DUMP"
 ```
 
 ### Open WebUI (Local AI Interface)
