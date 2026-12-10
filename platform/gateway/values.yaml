@@ -13,7 +13,7 @@ tlsSecretName: webwizardssoftware-tls
 # cutover edits stay paired.
 certificate:
   enabled: true
-  issuer: letsencrypt-staging
+  issuer: letsencrypt-prod
   renewBefore: 720h
   dnsNames:
     - webwizardssoftware.com
