@@ -1,0 +1,69 @@
+# One preview environment per open PR labelled "preview" in
+# JacobPotter/wwsd-site. Each gets namespace wwsd-site-pr-<N>, the images CI
+# published for the PR's latest commit, its own ghcr-pull Secret from Vault (role
+# wwsd-site-preview), a mail catcher in place of the real mailbox, and the route
+# https://pr-<N>.webwizardssoftware.com (covered by the *.webwizardssoftware.com
+# certificate and DNS record).
+# The tag changes with every push, so new commits roll out on their own. Until CI
+# has published a commit's images, the previous pods keep running.
+# The repository is private, so the generator authenticates as the Argo CD GitHub
+# App (see portfolio-previews.yaml). The App installation must include wwsd-site
+# with read access to pull requests.
+# Removing the label or closing the PR deletes the Application, and with it
+# the namespace (values-preview.yaml sets namespace.manage).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: wwsd-site-previews
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        requeueAfterSeconds: 300
+        github:
+          owner: JacobPotter
+          repo: wwsd-site
+          appSecretName: argocd-applicationset-github-app
+          labels:
+            - preview
+  template:
+    metadata:
+      name: 'wwsd-site-pr-{{.number}}'
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-running.github: ""
+        notifications.argoproj.io/subscribe.on-sync-succeeded.github: ""
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ""
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ""
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/JacobPotter/cluster-gitops.git
+        targetRevision: main
+        path: apps/wwsd-site
+        helm:
+          releaseName: 'wwsd-site-pr-{{.number}}'
+          valueFiles:
+            - values.yaml
+            - values-preview.yaml
+          valuesObject:
+            web:
+              image:
+                tag: 'sha-{{.head_short_sha_7}}'
+            contact:
+              image:
+                tag: 'sha-{{.head_short_sha_7}}'
+            routes:
+              hostPrefix: 'pr-{{.number}}.'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'wwsd-site-pr-{{.number}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

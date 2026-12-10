@@ -9,6 +9,11 @@ grafana:
   persistence:
     enabled: true
     size: 5Gi
+  envValueFrom:
+    SLACK_WEBHOOK_URL:
+      secretKeyRef:
+        name: grafana-admin
+        key: slack-webhook-url
   grafana.ini:
     server:
       root_url: http://grafana.pttr-dev-lab
@@ -22,6 +27,90 @@ grafana:
           access: proxy
           url: http://prometheus-server
           isDefault: true
+  # Rules name their contact point directly, so the notification policy tree
+  # stays editable in Grafana. The chart evaluates this block as a Helm template.
+  alerting:
+    contactpoints.yaml:
+      apiVersion: 1
+      contactPoints:
+        - orgId: 1
+          name: slack
+          receivers:
+            - uid: slack
+              type: slack
+              settings:
+                url: $SLACK_WEBHOOK_URL
+    wwsd-site-rules.yaml:
+      apiVersion: 1
+      groups:
+        - orgId: 1
+          name: wwsd-site
+          folder: Web Wizards
+          interval: 1m
+          rules:
+            - uid: wwsd-contact-delivery-failed
+              title: Website leads are not being emailed
+              condition: failures
+              data:
+                - refId: increase
+                  relativeTimeRange: {from: 900, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: increase
+                    instant: true
+                    expr: sum(increase(contact_requests_total{namespace="wwsd-site", outcome="delivery_failed"}[15m]))
+                - refId: failures
+                  datasourceUid: __expr__
+                  model:
+                    refId: failures
+                    type: threshold
+                    expression: increase
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 0s
+              # No data before the site is deployed. The rule below covers a
+              # service that stops reporting.
+              noDataState: OK
+              execErrState: OK
+              annotations:
+                summary: A visitor's message could not be emailed, and they were asked to try again later.
+                description: >-
+                  Find the cause with: kubectl -n wwsd-site logs deploy/contact.
+                  This clears after 15 minutes without another failure, which does
+                  not prove it is fixed. Send a test message through the form.
+              notification_settings:
+                receiver: slack
+            - uid: wwsd-contact-down
+              title: Website contact form is down
+              condition: down
+              data:
+                # The Deployment exists, but Prometheus can't reach a running pod.
+                - refId: missing
+                  relativeTimeRange: {from: 300, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: missing
+                    instant: true
+                    expr: >-
+                      count(kube_deployment_created{namespace="wwsd-site", deployment="contact"}
+                      unless on (namespace) up{namespace="wwsd-site", pod=~"contact-.+"} == 1)
+                - refId: down
+                  datasourceUid: __expr__
+                  model:
+                    refId: down
+                    type: threshold
+                    expression: missing
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 5m
+              noDataState: OK
+              # Prometheus itself is failing.
+              execErrState: Error
+              annotations:
+                summary: The contact service has not responded for 5 minutes, so visitors can't send messages.
+                description: "Check it with: kubectl -n wwsd-site get pods"
+              notification_settings:
+                receiver: slack
   dashboardProviders:
     dashboardproviders.yaml:
       apiVersion: 1
@@ -102,6 +191,12 @@ vault:
   secrets:
     - name: grafana-admin
       path: grafana
+      # Grafana doesn't start with an empty Slack URL, so use one that goes
+      # nowhere until the key is added in Vault.
+      transformation:
+        templates:
+          slack-webhook-url:
+            text: '{{ get .Secrets "slack-webhook-url" | default "https://slack.invalid/not-configured" }}'
       rolloutRestartTargets:
         - kind: Deployment
           name: grafana

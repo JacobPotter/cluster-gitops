@@ -39,6 +39,16 @@ locals {
       namespaces       = ["portfolio", "portfolio-pr-*"]
       policy           = "portfolio-policy"
     }
+    "wwsd-site" = {
+      service_accounts = ["wwsd-site-sa"]
+      namespaces       = ["wwsd-site"]
+      policy           = "wwsd-site-policy"
+    }
+    "wwsd-site-preview" = {
+      service_accounts = ["wwsd-site-sa"]
+      namespaces       = ["wwsd-site-pr-*"]
+      policy           = "wwsd-site-preview-policy"
+    }
     "cert-manager" = {
       service_accounts = ["cert-manager"]
       namespaces       = ["cert-manager"]

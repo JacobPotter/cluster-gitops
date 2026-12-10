@@ -9,7 +9,7 @@
 #
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
-# apps/portfolio, platform/minio, platform/argocd/files/notifications.yaml,
+# apps/portfolio, apps/wwsd-site, platform/minio, platform/argocd/files/notifications.yaml,
 # platform/grafana, platform/cert-manager and platform/dns.
 
 locals {
@@ -99,6 +99,42 @@ resource "vault_kv_secret_v2" "portfolio_ghcr" {
   data_json_wo = jsonencode({
     username = coalesce(var.ghcr_username, local.placeholder)
     token    = coalesce(var.ghcr_token, local.placeholder)
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# GHCR pull credentials (a GitHub PAT with only read:packages) and SMTP settings
+# for the Web Wizards site. Always seeded as placeholders and replaced in Vault.
+# Until then the pods cannot pull their images, and the contact service refuses
+# to start because the placeholder is not an email address.
+resource "vault_kv_secret_v2" "wwsd_site_ghcr" {
+  mount = vault_mount.kv.path
+  name  = "wwsd-site/ghcr"
+  data_json_wo = jsonencode({
+    username = local.placeholder
+    token    = local.placeholder
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "wwsd_site_smtp" {
+  mount = vault_mount.kv.path
+  name  = "wwsd-site/smtp"
+  data_json_wo = jsonencode({
+    SMTP_USERNAME = local.placeholder
+    SMTP_PASSWORD = local.placeholder
+    MAIL_FROM     = local.placeholder
+    MAIL_TO       = local.placeholder
   })
   data_json_wo_version = 1
 
