@@ -1,0 +1,52 @@
+{{- /*
+Previews only: holds the emails the contact form sends, so a preview can never
+email the real inbox. It has no route, because it has no login. Read it with:
+  kubectl port-forward -n wwsd-site-pr-<N> svc/mail 8025
+*/ -}}
+{{- define "wwsd-site.mail" -}}
+image:
+  {{- toYaml .Values.mailCatcher.image | nindent 2 }}
+automountServiceAccountToken: false
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+ports:
+  - name: smtp
+    containerPort: 1025
+  - name: http
+    containerPort: 8025
+resources:
+  {{- toYaml .Values.mailCatcher.resources | nindent 2 }}
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 10
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 64Mi
+service:
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http
+{{- end -}}
+{{- if .Values.mailCatcher.enabled }}
+{{ include "common.workload" (dict "root" $ "name" "mail" "spec" (include "wwsd-site.mail" . | fromYaml)) }}
+{{- end }}

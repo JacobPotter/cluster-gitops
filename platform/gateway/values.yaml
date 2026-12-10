@@ -36,3 +36,4 @@ httpsRedirectHosts:
   - poke-db.webwizardssoftware.com
   - webwizardssoftware.com
   - www.webwizardssoftware.com
+  - "*.webwizardssoftware.com"   # wwsd-site PR previews (pr-N.webwizardssoftware.com)

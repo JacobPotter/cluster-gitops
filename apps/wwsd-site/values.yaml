@@ -1,5 +1,11 @@
 # Shared defaults for the Web Wizards Software Development site.
-# Environment files: values-prod.yaml (CI-managed image tags).
+# Environment files: values-prod.yaml (CI-managed image tags), values-preview.yaml
+# (per-PR previews from bootstrap/files/wwsd-site-previews.yaml).
+
+namespace:
+  # Render the release Namespace (templates/namespace.yaml) so deleting the
+  # Application deletes it. Previews only; keep false in production.
+  manage: false
 
 # Static site on unprivileged nginx (UID 101). nginx keeps its PID and temp
 # files in /tmp, an emptyDir because the root filesystem is read-only.
@@ -38,6 +44,19 @@ contact:
   # SMTP_TIMEOUT, plus a margin.
   requestTimeout: 25s
 
+# Previews only: stands in for the real mailbox (templates/mail-catcher.yaml).
+mailCatcher:
+  enabled: false
+  image:
+    repository: axllent/mailpit
+    tag: v1.34.0
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 128Mi
+
 # GHCR packages are private; both Deployments use this secret (see vault below).
 imagePullSecrets:
   - ghcr-pull
@@ -63,15 +82,17 @@ vault:
             text: |-
               {{- $auth := printf "%s:%s" .Secrets.username .Secrets.token | b64enc -}}
               {"auths":{"ghcr.io":{"auth":"{{ $auth }}"}}}
-    # Vault KV secret/wwsd-site/smtp holds SMTP_USERNAME, SMTP_PASSWORD,
-    # MAIL_FROM and MAIL_TO.
-    - name: contact-smtp
-      path: wwsd-site/smtp
-      transformation:
-        excludeRaw: true
-      rolloutRestartTargets:
-        - kind: Deployment
-          name: contact
+
+# Added to vault.secrets unless the mail catcher is enabled. Vault KV
+# secret/wwsd-site/smtp holds SMTP_USERNAME, SMTP_PASSWORD, MAIL_FROM and MAIL_TO.
+smtpVaultSecret:
+  name: contact-smtp
+  path: wwsd-site/smtp
+  transformation:
+    excludeRaw: true
+  rolloutRestartTargets:
+    - kind: Deployment
+      name: contact
 
 routes:
   backend:
@@ -83,5 +104,6 @@ routes:
 
 # Redirected (301) to the same path on the www host.
 apexRedirect:
+  enabled: true
   from: webwizardssoftware.com
   to: www.webwizardssoftware.com

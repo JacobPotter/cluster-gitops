@@ -27,12 +27,14 @@ env:
   - name: {{ $name }}
     value: {{ $value | quote }}
   {{- end }}
+  {{- if not .Values.mailCatcher.enabled }}
   {{- range list "SMTP_USERNAME" "SMTP_PASSWORD" "MAIL_FROM" "MAIL_TO" }}
   - name: {{ . }}
     valueFrom:
       secretKeyRef:
         name: contact-smtp
         key: {{ . }}
+  {{- end }}
   {{- end }}
 resources:
   {{- toYaml .Values.contact.resources | nindent 2 }}

@@ -16,7 +16,7 @@ spec:
       sectionName: https
   hostnames:
     {{- range .Values.routes.public.hosts }}
-    - {{ . | quote }}
+    - {{ printf "%s%s" ($.Values.routes.hostPrefix | default "") . | quote }}
     {{- end }}
   rules:
     - matches:
@@ -28,6 +28,7 @@ spec:
       backendRefs:
         - name: contact
           port: 80
+{{- if .Values.apexRedirect.enabled }}
 ---
 # The redirect sets no path, so the path and query are kept.
 apiVersion: gateway.networking.k8s.io/v1
@@ -50,3 +51,4 @@ spec:
             scheme: https
             hostname: {{ .Values.apexRedirect.to | quote }}
             statusCode: 301
+{{- end }}

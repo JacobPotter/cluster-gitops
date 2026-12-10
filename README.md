@@ -27,6 +27,7 @@ cluster-gitops/
 │   ├── wwsd-site/                           # Web Wizards site (www.webwizardssoftware.com)
 │   │   ├── values.yaml                      # Shared defaults (images, SMTP settings, hosts, Vault secrets)
 │   │   ├── values-prod.yaml                 # Production image tags (managed by CI)
+│   │   ├── values-preview.yaml              # PR preview overrides (tag/host prefix set by ApplicationSet)
 │   │   └── templates/                       # web (nginx), contact (form email), HTTPRoutes, Vault
 │   └── poke-db/                             # PokeDB application
 │       ├── values.yaml                      # Shared defaults (images, hosts, Vault secrets)
@@ -65,6 +66,7 @@ cluster-gitops/
 │   ├── values.yaml                          # The list of Applications (path, namespace, sync wave, ...)
 │   ├── files/poke-db-previews.yaml          # ApplicationSet for poke-db PR previews
 │   ├── files/portfolio-previews.yaml        # ApplicationSet for portfolio PR previews
+│   ├── files/wwsd-site-previews.yaml        # ApplicationSet for Web Wizards site PR previews
 │   └── templates/                           # Renders Applications, root app, ApplicationSets
 ├── ansible/                                 # Day-0 cluster rebuild (k3s, Argo CD, bootstrap Secrets, Vault init)
 │   ├── rebuild.yml
@@ -579,6 +581,12 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
      through `argocd-applicationset-github-app`, synced from `secret/argocd/notifications` by `platform/argocd`; the App
      installation must include the portfolio repo with read access to pull requests. The Vault `portfolio` role also
      binds `portfolio-pr-*`, so each preview gets its own `ghcr-pull` Secret.
+   - The Web Wizards site (`bootstrap/files/wwsd-site-previews.yaml`) follows the portfolio pattern: PRs in the private
+     `JacobPotter/wwsd-site` labeled `preview` get `wwsd-site-pr-<N>` at `https://pr-<N>.webwizardssoftware.com`. It
+     differs in two ways. Images are tagged with the PR's head commit (`sha-<7 characters>`), so every push rolls out.
+     Contact form emails go to a mail catcher in the preview namespace, and the Vault role `wwsd-site-preview` can read
+     only `secret/wwsd-site/ghcr`. To read the emails, run `kubectl port-forward -n wwsd-site-pr-<N> svc/mail 8025` and
+     open `http://localhost:8025`.
 
 ---
 
@@ -615,6 +623,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `wwsd-site-prod` | `apps/wwsd-site` + `values-prod.yaml` | `wwsd-site` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 | `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
+| `wwsd-site-previews` (ApplicationSet) | `apps/wwsd-site` + `values-preview.yaml` | `wwsd-site-pr-<N>` | 1 |
 
 Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)
 use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge once the CRDs exist.

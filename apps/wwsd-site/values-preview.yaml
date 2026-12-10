@@ -1,0 +1,35 @@
+# Per-PR preview environment overrides.
+# The wwsd-site-previews ApplicationSet (bootstrap/files/wwsd-site-previews.yaml)
+# also sets, per pull request N:
+#   web.image.tag, contact.image.tag: sha-<head commit>
+#   routes.hostPrefix: "pr-N."   -> pr-N.webwizardssoftware.com
+
+# Own the wwsd-site-pr-N namespace, so closing the PR (which deletes the
+# Application) removes the namespace instead of leaving it behind.
+namespace:
+  manage: true
+
+# Form submissions stay in the preview. No mailbox credentials are used.
+mailCatcher:
+  enabled: true
+contact:
+  env:
+    SMTP_HOST: mail
+    SMTP_PORT: "1025"
+    SMTP_TLS_MODE: none
+    MAIL_FROM: website@example.com
+    MAIL_TO: leads@example.com
+
+# This role can read only the image pull credentials.
+vault:
+  role: wwsd-site-preview
+
+# One label below the apex, so the *.webwizardssoftware.com certificate covers it.
+routes:
+  public:
+    hosts:
+      - webwizardssoftware.com
+
+# The apex redirect belongs to production only; a preview must not claim it.
+apexRedirect:
+  enabled: false
