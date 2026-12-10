@@ -226,37 +226,8 @@
       changed_when: "'unchanged' not in kms_secret.stdout"
       no_log: true
 
-    - name: Warn that the static TLS Secret will not be created without both PEM values
-      ansible.builtin.debug:
-        msg: >-
-          tls_certificate and tls_private_key are optional until the cert-manager
-          cutover; without both, {{ tls_secret_name }} will not be created during
-          this rebuild and HTTPS will be unavailable until cert-manager issues it.
-      when: >-
-        (tls_certificate | default('') | length == 0) or
-        (tls_private_key | default('') | length == 0)
-
-    - name: Create {{ tls_secret_name }}
-      ansible.builtin.command: kubectl apply -f -
-      args:
-        stdin: "{{ manifest | to_json }}"
-      vars:
-        manifest:
-          apiVersion: v1
-          kind: Secret
-          type: kubernetes.io/tls
-          metadata:
-            name: "{{ tls_secret_name }}"
-            namespace: "{{ tls_secret_namespace }}"
-          stringData:
-            tls.crt: "{{ tls_certificate }}"
-            tls.key: "{{ tls_private_key }}"
-      register: tls_secret
-      changed_when: "'unchanged' not in tls_secret.stdout"
-      when: >-
-        (tls_certificate | default('') | length > 0) and
-        (tls_private_key | default('') | length > 0)
-      no_log: true
+    # The gateway TLS Secret is issued by cert-manager (platform/gateway
+    # certificate), so the rebuild no longer creates it.
 
     - name: Apply the root Application
       ansible.builtin.command: kubectl apply -f {{ repo_root }}/bootstrap/root-app.yaml

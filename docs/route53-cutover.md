@@ -252,7 +252,7 @@ scripts/verify-tls.sh -s                                             # staging: 
 
 ### Rate limits and rebuilds
 
-Until the cutover, `ansible/rebuild.yml` still creates the static Secret when both `tls_certificate` and `tls_private_key` are set in `secrets.yml`, so a rebuild keeps HTTPS; with either missing it prints a warning and skips the task. The staging commit removes that task (above).
+Since the staging commit, `ansible/rebuild.yml` no longer creates a static TLS Secret: after a rebuild, HTTPS is available once cert-manager issues (or you restore) `webwizardssoftware-tls`.
 
 After the cutover, Let's Encrypt prod allows 5 certificates per week for the same set of names, and 50 per registered domain per week. Every rebuild starts with an empty cluster and would issue a new certificate. Before an intentional rebuild, back up the issued Secret (above). Afterwards, restore it with the server-side apply command as soon as the cluster is up, ideally before the gateway Application syncs. cert-manager then adopts it instead of reissuing.
 
