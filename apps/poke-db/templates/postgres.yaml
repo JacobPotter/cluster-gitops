@@ -28,4 +28,5 @@ spec:
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
   storage:
+    storageClass: {{ .Values.postgres.storageClass }}
     size: {{ .Values.postgres.storageSize }}

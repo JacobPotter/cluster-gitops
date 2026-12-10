@@ -376,8 +376,9 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
 - **Footprint**: `50m` CPU and `256Mi` memory requested per instance, `512Mi` memory limit, `shared_buffers: 32MB`,
   `max_connections: 100` (`postgres.resources` and `postgres.parameters` in values). Production totals `512Mi` requested
   and `1Gi` limit; each preview adds `256Mi` and `512Mi`.
-- **Storage**: `2Gi` per instance. k3s `local-path` does not enforce PVC capacity, so the real limit is the node's disk.
-  WAL can reach PostgreSQL's default `max_wal_size` (1GB, a soft limit). `max_slot_wal_keep_size: 1GB` stops a stuck
+- **Storage**: `2Gi` per instance in StorageClass `local-path-postgres`, under `/home/k3s-postgres`
+  ([Postgres volumes](#postgres-volumes-local-path-postgres)). The class does not enforce PVC capacity and the kubelet
+  does not watch `/home`, so the real limit is free space there, and nothing warns as it fills. WAL can reach PostgreSQL's default `max_wal_size` (1GB, a soft limit). `max_slot_wal_keep_size: 1GB` stops a stuck
   replication slot from retaining more than that; past the cap the replica loses its slot and needs re-cloning.
   Production sets `wal_keep_size: 128MB` and previews `0`, since they have no replica.
 - **Services**: `postgres-rw` (primary; used by the API, the workers and the `dispatcher-seed` hook), `postgres-ro`
@@ -397,33 +398,42 @@ kubectl logs -n cnpg-system deploy/cloudnative-pg
 Use this once, to move production from the old Postgres Deployment to the CNPG `Cluster`. Remove it in stage 5.
 
 **What the repo does and does not protect.** There is no health gate in front of an automated prune. `poke-db-prod`
-normally auto-syncs with prune, so if it is still automated when the chart change reaches `main`, Argo CD deletes the old
-Deployment and `postgres-pvc` with no backup. `bootstrap/values.yaml` sets `autoSync: false` on `poke-db-prod`, but
-`root-bootstrap` has no sync policy in Git, so that setting only takes effect after someone syncs `root-bootstrap`. The
-same goes for the `cloudnative-pg` Application: without that sync, the operator and CRDs do not exist. So **do not merge
-the chart change until stage 1 is done and verified.** Nothing in the repo enforces this order.
+normally auto-syncs with prune. #111 installed the operator and set `autoSync: false` on it, but `root-bootstrap` has no
+sync policy in Git, so those only take effect once `root-bootstrap` has been synced. If `poke-db-prod` were still automated
+when the chart change reaches `main`, Argo CD would delete the old Deployment and `postgres-pvc` with no backup. So **do
+not merge the chart change until stage 1 and the storage prerequisite are done and verified.** Nothing in the repo enforces
+this order.
 
 Previews are not protected at all. They track `main` and auto-sync with prune, so merging the chart change replaces every
 open preview's database at once.
 
-**Before merging: stage 1, then the tests.**
+**Before merging: stage 1, the storage prerequisite, the disk check, then the tests.**
 
-**Stage 1: install the operator and make `poke-db-prod` manual.** This changes no poke-db resource.
+**Stage 1: install the operator and make `poke-db-prod` manual.** Done through #111. Confirm it is live:
 
 ```bash
-git switch -c chore/poke-db-cnpg-prep origin/main
-git checkout origin/feat/poke-db-cloudnative-pg -- platform/cloudnative-pg
-git diff origin/main...origin/feat/poke-db-cloudnative-pg -- bootstrap/values.yaml | git apply --index
-git diff --cached -- bootstrap/values.yaml    # only the cloudnative-pg entry and autoSync: false
-git commit -m "chore(poke-db): install CloudNativePG and pause prod auto-sync"
-# Push and merge this as its own PR. root-bootstrap may have other unsynced changes, so sync only these two:
-argocd app sync root-bootstrap \
-  --resource argoproj.io:Application:cloudnative-pg --resource argoproj.io:Application:poke-db-prod
-
 argocd app get poke-db-prod -o json | jq '.spec.syncPolicy.automated'    # must print null
 kubectl get crd clusters.postgresql.cnpg.io
 kubectl rollout status -n cnpg-system deploy/cloudnative-pg
 ```
+
+**Storage prerequisite: #112.** The `Cluster` asks for StorageClass `local-path-postgres`, and its PVCs stay Pending without
+it. Merge #112, then sync only its Application, since `root-bootstrap` may have other unsynced changes:
+
+```bash
+argocd app sync root-bootstrap --resource argoproj.io:Application:local-path-postgres
+kubectl get storageclass local-path-postgres
+kubectl rollout status -n local-path-postgres deploy/local-path-postgres
+```
+
+**Disk check.** Run this on the node before the tests and again before stage 3:
+
+```bash
+df -h / /home
+```
+
+Continue only with about 5 GiB free on `/` and 10 GiB free on `/home`. The data goes to `/home`, but the Postgres image
+still pulls onto `/`, where the kubelet starts evicting pods at 5% free.
 
 **Pre-merge tests.** These run the branch on a throwaway preview, since real previews track `main`. The two extra
 `postgres` settings give it production's shape: 2 instances, a replication slot and `wal_keep_size: 128MB`. Number 9999
@@ -536,16 +546,20 @@ argocd app sync $NS    # blocks until the seed hook has finished
 - A preview whose sync fails will not auto-retry on the same commit. Run `argocd app sync poke-db-pr-<N>`.
 
 **Stage 3: cut over production.** Allow up to 2 hours (the seed hook's deadline), and keep it clear of the nightly
-dispatcher at 00:00 UTC. Back up the old database first:
+dispatcher at 00:00 UTC. Repeat the disk check, then back up the old database to `/mnt/media` on the node. It's a plain
+file, so NTFS is fine there, and the root disk has no room for it. Run this on the node as root, because the k3s kubeconfig
+is mode `0600`:
 
 ```bash
-DUMP=poke-db-pre-cnpg-$(date +%Y%m%d%H%M).dump
-kubectl exec -n poke-db deploy/postgres -- sh -c \
+sudo -i
+mountpoint /mnt/media && df -h /mnt/media    # if it isn't mounted, the dump would land on the root disk
+DUMP=/mnt/media/poke-db-pre-cnpg-$(date +%Y%m%d%H%M).dump
+k3s kubectl exec -n poke-db deploy/postgres -- sh -c \
   'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U postgres -d postgres -Fc' > "$DUMP"
-kubectl exec -i -n poke-db deploy/postgres -- pg_restore --list < "$DUMP" | head    # must list the tables
+k3s kubectl exec -i -n poke-db deploy/postgres -- pg_restore --list < "$DUMP" | head    # must list the tables
 ```
 
-Keep the dump out of this repo. To keep the seed and worker logs, capture them in a second terminal as in the pre-merge
+To keep the seed and worker logs, capture them in a second terminal as in the pre-merge
 tests, with `NS=poke-db`, because the Job is deleted when it succeeds. Then sync, **without `--prune`** (or with the UI's
 Prune checkbox unchecked), so the old Deployment and `postgres-pvc` stay in place:
 
@@ -578,12 +592,13 @@ Then load `https://poke-db.webwizardssoftware.com` and let one nightly dispatche
 **Stage 5: finish.** This deletes the old database, so treat it as the point of no easy return. In one PR, remove
 `autoSync: false` from `poke-db-prod` and delete this runbook. After merging, run
 `argocd app sync root-bootstrap --resource argoproj.io:Application:poke-db-prod`.
-`poke-db-prod` is automated again and prunes the old Deployment, Service, ConfigMap, VaultStaticSecret and `postgres-pvc`.
-Check with `kubectl get pvc -n poke-db`.
+`poke-db-prod` is automated again and prunes the old Deployment, Service, ConfigMap, VaultStaticSecret and `postgres-pvc`,
+which is what frees its space on the root disk. Check with `kubectl get pvc -n poke-db`.
 
 **Rollback before stage 5.** The old database is untouched, and whatever was written to the new one is lost. Revert the
-merge of this PR in a new PR. `bootstrap/values.yaml` came in through stage 1, so the revert keeps the operator and
-`autoSync: false`. Previews revert with it and reseed again.
+merge of this PR in a new PR. `bootstrap/values.yaml` came in through #111 and #112, so the revert keeps the operator, the
+`local-path-postgres` provisioner and `autoSync: false`. Previews revert with it, go back to the root disk and reseed, so
+check `df -h /` first.
 
 ```bash
 git revert -m 1 <merge-sha-of-this-PR>
@@ -591,12 +606,14 @@ git revert -m 1 <merge-sha-of-this-PR>
 argocd app sync poke-db-prod --prune    # prunes the Cluster and leaves the old Postgres alone
 ```
 
-**Rollback after stage 5.** The old volume is gone, so the dump is the only copy. Revert this PR the same way; Argo CD
-recreates the old Deployment on a new, empty volume and seeds it. When the seed has finished, restore over it:
+**Rollback after stage 5.** The old volume is gone, so the dump in `/mnt/media` is the only copy. Revert this PR the same
+way; Argo CD recreates the old Deployment on a new, empty volume on the root disk and seeds it. When the seed has finished,
+restore over it, on the node as root:
 
 ```bash
-kubectl exec -i -n poke-db deploy/postgres -- sh -c \
-  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres -d postgres --clean --if-exists' < "$DUMP"
+k3s kubectl exec -i -n poke-db deploy/postgres -- sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres -d postgres --clean --if-exists' \
+  < /mnt/media/poke-db-pre-cnpg-<timestamp>.dump
 ```
 
 ### Open WebUI (Local AI Interface)

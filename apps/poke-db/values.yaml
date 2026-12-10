@@ -45,8 +45,11 @@ postgres:
   # Cluster does not rename anything.
   database: poke
   owner: poke
-  # Per instance; each instance gets its own PVC. local-path does not enforce
-  # this, so the real limit is the node's disk.
+  # platform/local-path-postgres keeps these volumes on /home/k3s-postgres, away
+  # from the root disk that holds images and the default local-path volumes.
+  storageClass: local-path-postgres
+  # Per instance; each instance gets its own PVC. The class does not enforce this,
+  # so the real limit is free space on /home, which the kubelet does not watch.
   storageSize: 2Gi
   # Sized for one full seed; re-check with the README's pre-merge test.
   # CNPG sets restart_after_crash=off, so one OOM-killed backend restarts the
