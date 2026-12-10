@@ -21,7 +21,7 @@
 # Examples:
 #   scripts/verify-tls.sh
 #   scripts/verify-tls.sh -s -c 192.168.0.213
-#   scripts/verify-tls.sh -d 60 portfolio.webwizardssoftware.com www.jacoblpotter.me
+#   scripts/verify-tls.sh -d 60 poke-db.webwizardssoftware.com www.jacoblpotter.me
 set -euo pipefail
 
 connect=""

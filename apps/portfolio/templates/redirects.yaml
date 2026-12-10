@@ -1,0 +1,26 @@
+{{- $gw := .Values.routes.gateway | default dict }}
+{{- range $i, $r := .Values.hostRedirects }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "redirect-%s" ($r.from | replace "." "-") | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "web") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $gw.name | default "envoy-gateway" }}
+      namespace: {{ $gw.namespace | default "default" }}
+      sectionName: https
+  hostnames:
+    - {{ required "hostRedirects[].from is required" $r.from | quote }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            hostname: {{ required "hostRedirects[].to is required" $r.to | quote }}
+            statusCode: 301
+{{- end }}

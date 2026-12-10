@@ -213,7 +213,7 @@ kubectl apply --server-side --force-conflicts --field-manager=tls-restore -f ~/w
 
 **Restoring a non-cert-manager certificate (the Sectigo backup) only works after the Certificate is gone.** Otherwise cert-manager sees a Secret that doesn't match the Certificate and reissues right away. Do it in this order:
 
-1. Set `certificate.enabled: false` in a reviewed commit. In the same commit, restore the `routes.lan` override in `apps/poke-db/values-preview.yaml` and remove the `jacoblpotter.me` hosts from `apps/portfolio/values.yaml`; `scripts/validate-charts.sh` (CI) fails if these three disagree.
+1. Set `certificate.enabled: false` in a reviewed commit. In the same commit, restore the `routes.lan` override in `apps/poke-db/values-preview.yaml` and in `apps/portfolio/values.yaml` replace the `jacoblpotter.me` host with `portfolio.webwizardssoftware.com` (its `portfolio` CNAME stays in `terraform/dns`) and empty `hostRedirects`; add `portfolio.webwizardssoftware.com` back to `httpsRedirectHosts` in `platform/gateway/values.yaml`. `scripts/validate-charts.sh` (CI) fails if these three disagree.
 2. Wait until Argo CD has synced and pruned it: `kubectl -n default get certificate webwizardssoftware-tls` must return `NotFound`. The Secret stays, because cert-manager doesn't set owner references by default.
 3. Restore the backup as above. Optionally drop the leftover cert-manager metadata: `kubectl -n default annotate secret webwizardssoftware-tls cert-manager.io/certificate-name- cert-manager.io/issuer-name- cert-manager.io/issuer-kind- cert-manager.io/issuer-group- cert-manager.io/common-name- cert-manager.io/alt-names- cert-manager.io/ip-sans- cert-manager.io/uri-sans-` and `kubectl -n default label secret webwizardssoftware-tls controller.cert-manager.io/fao-`.
 4. Check with `scripts/verify-tls.sh argo.webwizardssoftware.com` (the issuer check fails for Sectigo; SANs, expiry and chain must pass).
@@ -227,7 +227,7 @@ Prerequisites: the primary zone is cut over (§3), the personal domain is regist
 1. **Staging.** In one reviewed commit:
    - set `certificate.enabled: true` (keep `certificate.issuer: letsencrypt-staging`) in `platform/gateway/values.yaml`;
    - remove the `routes:` block from `apps/poke-db/values-preview.yaml`. An exact preview host on the HTTP listener would win over the `*.poke-db` redirect, so previews would never be redirected to HTTPS;
-   - add `jacoblpotter.me` and `www.jacoblpotter.me` back to `routes.public.hosts` in `apps/portfolio/values.yaml`;
+   - set `routes.public.hosts` to `jacoblpotter.me` and restore the `www.jacoblpotter.me` → `jacoblpotter.me` entry in `hostRedirects` in `apps/portfolio/values.yaml`, and remove `portfolio.webwizardssoftware.com` from `httpsRedirectHosts` in `platform/gateway/values.yaml`;
    - remove the static TLS Secret from Ansible: the `Create {{ tls_secret_name }}` task and its warning in `ansible/rebuild.yml`, `tls_secret_name`/`tls_secret_namespace` in `ansible/inventory/group_vars/all/main.yml`, and the PEM placeholders in `secrets.example.yml` (drop the PEMs from your encrypted `secrets.yml` too). Otherwise a rebuild would overwrite the issued certificate with the old one.
 
    The TLS cutover pairing check in `scripts/validate-charts.sh` fails CI unless the gateway Certificate, the preview `frontend-lan` route without the public host and the portfolio `jacoblpotter.me` hosts all land together.
@@ -239,7 +239,7 @@ Prerequisites: the primary zone is cut over (§3), the personal domain is regist
 Once the certificate is enabled:
 
 - HTTP → HTTPS (301) for `httpsRedirectHosts` plus `certificate.httpsRedirectHosts` (`*.poke-db.webwizardssoftware.com`, `jacoblpotter.me`, `www.jacoblpotter.me`). LAN hosts (`*.pttr-dev-lab`) stay on HTTP.
-- The portfolio answers on `portfolio.webwizardssoftware.com`, `jacoblpotter.me` and `www.jacoblpotter.me` (`apps/portfolio/values.yaml`). Keep the personal domain the same in the gateway values, the portfolio values and `personal_domain`.
+- The portfolio answers only on `jacoblpotter.me`; `www.jacoblpotter.me` returns a 301 to the apex with the path kept (`hostRedirects` in `apps/portfolio/values.yaml`). `portfolio.webwizardssoftware.com` is no longer routed. Keep the personal domain the same in the gateway values, the portfolio values and `personal_domain`.
 
 Read-only checks:
 

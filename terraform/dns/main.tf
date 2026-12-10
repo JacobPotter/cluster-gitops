@@ -54,6 +54,12 @@ module "personal" {
       type    = "CNAME"
       records = [var.personal_domain]
     }
+    # Portfolio PR previews (pr-<N>.<personal>).
+    wildcard = {
+      name    = "*"
+      type    = "CNAME"
+      records = [var.personal_domain]
+    }
   }
 }
 

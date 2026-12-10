@@ -1,0 +1,65 @@
+# One preview environment per open PR labelled "preview" in
+# JacobPotter/jacobpotter-portfolio. Each gets namespace portfolio-pr-<N>, the
+# pr-<N> image published by the portfolio CI, its own ghcr-pull Secret from
+# Vault (role portfolio, which also binds portfolio-pr-*), and the route
+# https://pr-<N>.jacoblpotter.me (covered by the *.jacoblpotter.me certificate
+# and DNS record).
+# The portfolio repository is private, so the generator authenticates as the
+# Argo CD GitHub App: argocd-applicationset-github-app is synced from Vault
+# secret/argocd/notifications by platform/argocd. The App installation must
+# include the portfolio repository with read access to pull requests.
+# Removing the label or closing the PR deletes the Application, and with it
+# the namespace (values-preview.yaml sets namespace.manage).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: portfolio-previews
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        requeueAfterSeconds: 300
+        github:
+          owner: JacobPotter
+          repo: jacobpotter-portfolio
+          appSecretName: argocd-applicationset-github-app
+          labels:
+            - preview
+  template:
+    metadata:
+      name: 'portfolio-pr-{{.number}}'
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-running.github: ""
+        notifications.argoproj.io/subscribe.on-sync-succeeded.github: ""
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ""
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ""
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/JacobPotter/cluster-gitops.git
+        targetRevision: main
+        path: apps/portfolio
+        helm:
+          releaseName: 'portfolio-pr-{{.number}}'
+          valueFiles:
+            - values.yaml
+            - values-preview.yaml
+          valuesObject:
+            web:
+              image:
+                tag: 'pr-{{.number}}'
+            routes:
+              hostPrefix: 'pr-{{.number}}.'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'portfolio-pr-{{.number}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

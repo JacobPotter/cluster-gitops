@@ -1,5 +1,11 @@
 # Shared defaults for the portfolio site.
-# Environment files: values-prod.yaml (CI-managed image tag).
+# Environment files: values-prod.yaml (CI-managed image tag), values-preview.yaml
+# (per-PR previews from bootstrap/files/portfolio-previews.yaml).
+
+namespace:
+  # Render the release Namespace (templates/namespace.yaml) so deleting the
+  # Application deletes it. Previews only; keep false in production.
+  manage: false
 
 web:
   image:
@@ -43,10 +49,15 @@ routes:
   backend:
     name: web
     port: 80
-  # The personal-domain hosts are covered by the cert-manager wildcard
-  # certificate (platform/gateway); see docs/route53-cutover.md §9.
+  # The personal domain is covered by the cert-manager certificate
+  # (platform/gateway); see docs/route53-cutover.md §9.
   public:
     hosts:
-      - portfolio.webwizardssoftware.com
       - jacoblpotter.me
-      - www.jacoblpotter.me
+
+# HTTPS host-to-host redirects (301, path and query kept), rendered by
+# templates/redirects.yaml on the gateway's https listener. HTTP requests are
+# first upgraded by platform/gateway certificate.httpsRedirectHosts.
+hostRedirects:
+  - from: www.jacoblpotter.me
+    to: jacoblpotter.me
