@@ -24,6 +24,10 @@ cluster-gitops/
 │   ├── open-webui/                          # Open WebUI (local AI chat interface)
 │   │   ├── values.yaml
 │   │   └── templates/                       # Deployment/Service/PVC, HTTPRoutes
+│   ├── wwsd-site/                           # Web Wizards site (www.webwizardssoftware.com)
+│   │   ├── values.yaml                      # Shared defaults (images, SMTP settings, hosts, Vault secrets)
+│   │   ├── values-prod.yaml                 # Production image tags (managed by CI)
+│   │   └── templates/                       # web (nginx), contact (form email), HTTPRoutes, Vault
 │   └── poke-db/                             # PokeDB application
 │       ├── values.yaml                      # Shared defaults (images, hosts, Vault secrets)
 │       ├── values-prod.yaml                 # Production image tags (managed by CI)
@@ -139,9 +143,9 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, and `portfolio-sa` in `portfolio`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, and `secret/data/portfolio/*`).
-   - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication.
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, and `wwsd-site-sa` in `wwsd-site`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, and `secret/data/wwsd-site/*`).
+   - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication. `apps/wwsd-site` does the same with `secret/wwsd-site/ghcr` and `wwsd-site-sa` for its `web` and `contact` Deployments.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
 ### Bootstrap & Initialization Runbook
@@ -161,11 +165,11 @@ graph TD
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
 - `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`,
-  `grafana-policy`, which can read only `secret/grafana`, and `portfolio-policy`).
+  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, and `wwsd-site-policy`).
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
-  `argocd`, `grafana`, and `portfolio`, each bound to its designated ServiceAccount(s).
+  `argocd`, `grafana`, `portfolio`, and `wwsd-site`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, and `secret/portfolio/ghcr`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, and `secret/wwsd-site/smtp`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -173,7 +177,8 @@ Seed values can be supplied through `TF_VAR_*` variables; the Ansible bootstrap 
 `secrets.yml`. Unset PokeDB, MinIO, and Grafana passwords are generated randomly; Grafana's admin user defaults to
 `admin`. Unset GitHub App fields and GHCR pull credentials (`TF_VAR_ghcr_username`, `TF_VAR_ghcr_token`) are
 seeded as `REPLACE_ME`, to be replaced in Vault (for example
-`vault kv put secret/portfolio/ghcr username=<github-user> token=<read:packages PAT>`).
+`vault kv put secret/portfolio/ghcr username=<github-user> token=<read:packages PAT>`). The two `wwsd-site` secrets are always
+seeded as `REPLACE_ME` (see [Web Wizards Site Secrets](#e-web-wizards-site-secrets-appswwsd-site)).
 
 On an existing cluster, run `./scripts/apply-terraform.sh vault-config` before Grafana can start; it creates the
 `grafana` Vault role and policy and seeds `secret/grafana`, which VSO needs to synchronize the `grafana-admin` Secret.
@@ -270,6 +275,19 @@ kubectl exec -n monitoring deployment/grafana -- \
   grafana cli admin reset-admin-password "<new-strong-password>"
 ```
 
+##### E. Web Wizards Site Secrets (`apps/wwsd-site`)
+The site needs GHCR pull credentials for its two private images, and the mailbox the contact form sends through. Easiest
+to enter in the Vault web UI (Option C), which keeps the app password out of shell history. Replace every key in each
+secret:
+
+| Path | Keys |
+|---|---|
+| `secret/wwsd-site/ghcr` | `username`, `token` (a GitHub PAT with only `read:packages`) |
+| `secret/wwsd-site/smtp` | `SMTP_USERNAME` (full Google Workspace address), `SMTP_PASSWORD` (app password), `MAIL_FROM` (that mailbox or its alias), `MAIL_TO` (where leads go) |
+
+Changing `wwsd-site/smtp` restarts `Deployment/contact`. A rebuild seeds placeholders again, so keep a copy of these values
+in a password manager. After any change, submit the form once and confirm the email arrives.
+
 ---
 
 #### 3. Verifying Secret Synchronization
@@ -288,6 +306,8 @@ kubectl get vaultstaticsecrets -A
 # poke-db     poke-db-api-secret            api-secret                    SecretSynced
 # poke-db     poke-db-postgres-app          postgres-app                  SecretSynced
 # poke-db     poke-db-postgres-superuser    postgres-superuser            SecretSynced
+# wwsd-site   contact-smtp                  contact-smtp                  SecretSynced
+# wwsd-site   ghcr-pull                     ghcr-pull                     SecretSynced
 
 # 2. Inspect detailed status or troubleshooting logs
 kubectl describe vaultstaticsecret poke-db-api-secret -n poke-db
@@ -526,6 +546,8 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
   certificates and routed directly to backend services (`frontend:80`, `argocd-server:80`).
 - **Public HTTP Redirection**: Port 80 requests for `*.webwizardssoftware.com` are upgraded via Gateway API
   `RequestRedirect` filter to `https://` with HTTP 301.
+- **Web Wizards Site**: `www.webwizardssoftware.com` goes to `web`, except `/api/contact`, which goes to `contact`. The
+  apex `webwizardssoftware.com` redirects (301) to the same path on `www`.
 - **Internal LAN Traffic (`*.pttr-dev-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
   Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
 
@@ -590,6 +612,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `poke-db-prod` | `apps/poke-db` + `values-prod.yaml` | `poke-db` | 1 |
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
+| `wwsd-site-prod` | `apps/wwsd-site` + `values-prod.yaml` | `wwsd-site` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 | `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
 

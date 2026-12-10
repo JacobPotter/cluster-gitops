@@ -34,3 +34,5 @@ certificate:
 httpsRedirectHosts:
   - argo.webwizardssoftware.com
   - poke-db.webwizardssoftware.com
+  - webwizardssoftware.com
+  - www.webwizardssoftware.com

@@ -1,0 +1,52 @@
+{{- $gw := .Values.routes.gateway | default dict -}}
+{{ include "common.httproutes" (dict "root" $ "name" "web" "routes" .Values.routes) }}
+---
+# common.httproutes supports one backend per host, so the form endpoint has its
+# own route. An exact path match takes precedence over the web route's prefix.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: contact
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "contact") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $gw.name | default "envoy-gateway" }}
+      namespace: {{ $gw.namespace | default "default" }}
+      sectionName: https
+  hostnames:
+    {{- range .Values.routes.public.hosts }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /api/contact
+      timeouts:
+        request: {{ .Values.contact.requestTimeout }}
+      backendRefs:
+        - name: contact
+          port: 80
+---
+# The redirect sets no path, so the path and query are kept.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: apex-redirect
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "apex-redirect") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $gw.name | default "envoy-gateway" }}
+      namespace: {{ $gw.namespace | default "default" }}
+      sectionName: https
+  hostnames:
+    - {{ .Values.apexRedirect.from | quote }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            hostname: {{ .Values.apexRedirect.to | quote }}
+            statusCode: 301

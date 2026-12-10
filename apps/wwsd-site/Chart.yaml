@@ -1,0 +1,9 @@
+apiVersion: v2
+name: wwsd-site
+description: Web Wizards Software Development site, a static web build and a contact form service.
+type: application
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

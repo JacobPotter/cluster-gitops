@@ -1,0 +1,62 @@
+{{- define "wwsd-site.contact" -}}
+image:
+  {{- toYaml .Values.contact.image | nindent 2 }}
+imagePullSecrets:
+  {{- toYaml .Values.imagePullSecrets | nindent 2 }}
+replicas: 1
+automountServiceAccountToken: false
+# Covers the preStop sleep (5s) and a delivery in progress (SMTP_TIMEOUT + 5s).
+terminationGracePeriodSeconds: 30
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+ports:
+  - name: http
+    containerPort: 8080
+env:
+  {{- range $name, $value := .Values.contact.env }}
+  - name: {{ $name }}
+    value: {{ $value | quote }}
+  {{- end }}
+  {{- range list "SMTP_USERNAME" "SMTP_PASSWORD" "MAIL_FROM" "MAIL_TO" }}
+  - name: {{ . }}
+    valueFrom:
+      secretKeyRef:
+        name: contact-smtp
+        key: {{ . }}
+  {{- end }}
+resources:
+  {{- toYaml .Values.contact.resources | nindent 2 }}
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 20
+# Keeps serving while the gateway stops sending traffic here. The image has no
+# shell, so this is the kubelet's own sleep action.
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 5
+service:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "contact" "spec" (include "wwsd-site.contact" . | fromYaml)) }}

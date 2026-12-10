@@ -6,6 +6,7 @@ locals {
     "argocd-policy"       = "argocd.hcl"
     "grafana-policy"      = "grafana.hcl"
     "portfolio-policy"    = "portfolio.hcl"
+    "wwsd-site-policy"    = "wwsd-site.hcl"
     "cert-manager-policy" = "cert-manager.hcl"
     "ddns-policy"         = "ddns.hcl"
   }

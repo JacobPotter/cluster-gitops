@@ -1,0 +1,87 @@
+# Shared defaults for the Web Wizards Software Development site.
+# Environment files: values-prod.yaml (CI-managed image tags).
+
+# Static site on unprivileged nginx (UID 101). nginx keeps its PID and temp
+# files in /tmp, an emptyDir because the root filesystem is read-only.
+web:
+  image:
+    repository: ghcr.io/jacobpotter/wwsd-site-web
+    tag: latest
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# Emails contact form submissions. Runs as one replica because rate limits are
+# kept in memory.
+contact:
+  image:
+    repository: ghcr.io/jacobpotter/wwsd-site-contact
+    tag: latest
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+  env:
+    SMTP_HOST: smtp.gmail.com
+    SMTP_PORT: "587"
+    # Must stay well below requestTimeout, or a visitor can see an error for a
+    # message that was sent.
+    SMTP_TIMEOUT: 10s
+    # k3s default pod network: Envoy's X-Forwarded-For is trusted from here.
+    TRUSTED_PROXIES: 10.42.0.0/16
+  # Gateway limit for /api/contact: up to 10s to read the request, then
+  # SMTP_TIMEOUT, plus a margin.
+  requestTimeout: 25s
+
+# GHCR packages are private; both Deployments use this secret (see vault below).
+imagePullSecrets:
+  - ghcr-pull
+
+# Used only for Vault authentication, not by the pods.
+serviceAccountName: wwsd-site-sa
+
+vault:
+  role: wwsd-site
+  serviceAccount: wwsd-site-sa
+  secrets:
+    # Vault KV secret/wwsd-site/ghcr holds `username` and `token` (a GitHub PAT
+    # with only read:packages).
+    - name: ghcr-pull
+      path: wwsd-site/ghcr
+      type: kubernetes.io/dockerconfigjson
+      transformation:
+        excludeRaw: true
+        excludes:
+          - .*
+        templates:
+          .dockerconfigjson:
+            text: |-
+              {{- $auth := printf "%s:%s" .Secrets.username .Secrets.token | b64enc -}}
+              {"auths":{"ghcr.io":{"auth":"{{ $auth }}"}}}
+    # Vault KV secret/wwsd-site/smtp holds SMTP_USERNAME, SMTP_PASSWORD,
+    # MAIL_FROM and MAIL_TO.
+    - name: contact-smtp
+      path: wwsd-site/smtp
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: contact
+
+routes:
+  backend:
+    name: web
+    port: 80
+  public:
+    hosts:
+      - www.webwizardssoftware.com
+
+# Redirected (301) to the same path on the www host.
+apexRedirect:
+  from: webwizardssoftware.com
+  to: www.webwizardssoftware.com
