@@ -43,8 +43,10 @@ routes:
   backend:
     name: web
     port: 80
-  # Add the personal-domain hosts in the certificate cutover commit; see
-  # docs/route53-cutover.md §9.
+  # The personal-domain hosts are covered by the cert-manager wildcard
+  # certificate (platform/gateway); see docs/route53-cutover.md §9.
   public:
     hosts:
       - portfolio.webwizardssoftware.com
+      - jacoblpotter.me
+      - www.jacoblpotter.me

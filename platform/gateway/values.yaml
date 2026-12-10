@@ -7,14 +7,12 @@ tlsSecretName: webwizardssoftware-tls
 # *.poke-db is listed for the PR previews. jacoblpotter.me is the planned
 # personal domain (terraform/dns var.personal_domain); change it here too if
 # another name is registered.
-# Disabled by default: the gateway auto-syncs, and an enabled Certificate
-# starts ACME orders at once (they fail until both zones are delegated) and,
-# once staging issues, replaces the trusted certificate in tlsSecretName.
-# Enable only as described in docs/route53-cutover.md section 9 (zones
-# delegated, Secret backed up, preview HTTP override removed), with
-# letsencrypt-staging first, then letsencrypt-prod.
+# Enabled per docs/route53-cutover.md section 9 (both zones delegated, preview
+# HTTP override removed, Ansible static TLS Secret removed): letsencrypt-staging
+# first, then letsencrypt-prod. scripts/validate-charts.sh checks that these
+# cutover edits stay paired.
 certificate:
-  enabled: false
+  enabled: true
   issuer: letsencrypt-staging
   renewBefore: 720h
   dnsNames:

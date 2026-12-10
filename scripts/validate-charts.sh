@@ -121,7 +121,7 @@ check_tls_cutover_pairing() {
     rm -rf "$tmp_dir"
     return
   fi
-  if route_has_host "$portfolio_render" web 'jacobpotter[.]io'; then
+  if route_has_host "$portfolio_render" web 'jacoblpotter[.]me'; then
     portfolio_cutover=1
   else
     portfolio_cutover=0
