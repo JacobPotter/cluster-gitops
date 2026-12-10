@@ -1,0 +1,27 @@
+{{- /*
+The provisioner reads its config and helper pod from this ConfigMap, and mounts
+the scripts into the helper pod that creates and deletes volume directories. The
+provisioner sets the helper pod's namespace and service account itself.
+*/ -}}
+{{- define "local-path-postgres.helperPod" -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: helper-pod
+spec:
+  containers:
+    - name: helper-pod
+      image: {{ include "common.image" .Values.helperImage }}
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        seLinuxOptions:
+          level: s0-s0:c0.c1023
+{{- end -}}
+{{- $config := dict "nodePathMap" (list (dict "node" "DEFAULT_PATH_FOR_NON_LISTED_NODES" "paths" (list .Values.basePath))) -}}
+{{- $data := dict
+  "config.json" ($config | toPrettyJson)
+  "setup" (.Files.Get "files/setup.sh")
+  "teardown" (.Files.Get "files/teardown.sh")
+  "helperPod.yaml" (include "local-path-postgres.helperPod" .)
+-}}
+{{ include "common.configmap" (dict "root" $ "name" "local-path-postgres-config" "data" $data) }}

@@ -18,6 +18,10 @@ k3s_config:
     - "{{ k3s_node_ip }}"
   write-kubeconfig-mode: "0600"
 
+# Node directory for the local-path-postgres StorageClass (platform/local-path-postgres).
+# Must match basePath in that chart's values. k3s-uninstall.sh does not clean it.
+postgres_storage_path: /home/k3s-postgres
+
 # Local paths (on the machine running Ansible).
 repo_root: "{{ playbook_dir | dirname }}"
 kubeconfig_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/cluster-gitops.yaml"

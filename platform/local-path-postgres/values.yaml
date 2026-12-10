@@ -1,0 +1,36 @@
+# Second instance of the local-path provisioner k3s ships, with its own provisioner
+# name, config and RBAC. k3s rewrites its own local-path-config on every start, so
+# this path cannot go there. The scripts in files/ and the helper pod in
+# templates/configmap.yaml match k3s's.
+
+provisionerName: cluster.local/local-path-postgres
+
+# Node directory that holds the volumes. On a rebuild, ansible/rebuild.yml creates
+# it, and the helper pod creates it if it is missing. Must stay on a filesystem
+# with room: the kubelet does not watch it (README: "Postgres volumes").
+basePath: /home/k3s-postgres
+
+storageClass:
+  name: local-path-postgres
+  # "local", like k3s's own local-path class. Unlike hostPath, it honors the
+  # fsGroup that CloudNativePG sets on its pods.
+  volumeType: local
+  reclaimPolicy: Delete
+  volumeBindingMode: WaitForFirstConsumer
+
+# Same tags as k3s v1.37.3+k3s1 (k3s_version in ansible/inventory), so the node
+# should already have them and need no new pull onto the root disk.
+image:
+  repository: rancher/local-path-provisioner
+  tag: v0.0.37
+  pullPolicy: IfNotPresent
+helperImage:
+  repository: rancher/mirrored-library-busybox
+  tag: 1.38.0
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

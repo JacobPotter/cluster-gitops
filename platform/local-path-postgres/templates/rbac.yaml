@@ -1,0 +1,74 @@
+{{- /*
+Rules copied from the upstream chart at v0.0.37. Cluster-scoped names must not
+collide with k3s's local-path-provisioner-role and local-path-provisioner-bind.
+*/ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: local-path-postgres
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: local-path-postgres-provisioner
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "configmaps", "pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "update"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "patch", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: local-path-postgres-provisioner
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: local-path-postgres-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: local-path-postgres
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: local-path-postgres-provisioner
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "patch", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: local-path-postgres-provisioner
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "local-path-postgres") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: local-path-postgres-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: local-path-postgres
+    namespace: {{ .Release.Namespace }}
