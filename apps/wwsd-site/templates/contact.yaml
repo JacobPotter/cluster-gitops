@@ -19,6 +19,10 @@ securityContext:
   capabilities:
     drop:
       - ALL
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8080"
+  prometheus.io/path: "/metrics"
 ports:
   - name: http
     containerPort: 8080

@@ -259,7 +259,7 @@ kubectl exec -i -n vault vault-0 -- vault kv put -mount=secret argocd/notificati
   github-privateKey=- < /path/to/private-key.pem
 ```
 
-##### D. Grafana Admin Credentials (`platform/grafana`)
+##### D. Grafana Credentials (`platform/grafana`)
 Grafana reads its admin credentials from `grafana-admin` in namespace `monitoring`, synchronized from `secret/grafana`.
 Update the Vault secret with:
 
@@ -276,6 +276,12 @@ on an existing installation, reset Grafana's stored password explicitly:
 kubectl exec -n monitoring deployment/grafana -- \
   grafana cli admin reset-admin-password "<new-strong-password>"
 ```
+
+Alerts go to Slack through an incoming webhook. Create one at <https://api.slack.com/apps> for the channel that should
+receive alerts, then add it to `secret/grafana` as the key `slack-webhook-url`. Use the Vault web UI (Option C), or
+`vault kv patch`. The `vault kv put` command above replaces the whole secret, so it removes this key. Without the key,
+Grafana runs normally and alerts show only in its UI. Grafana restarts when the secret changes. To test it, open
+**Alerting > Contact points > slack** and send a test notification.
 
 ##### E. Web Wizards Site Secrets (`apps/wwsd-site`)
 The site needs GHCR pull credentials for its two private images, and the mailbox the contact form sends through. Easiest
@@ -408,6 +414,9 @@ data source at `http://prometheus-server`.
   with route-template labels to keep metric cardinality bounded.
 - The PokeDB chart annotates API pods for scraping. Until an API image containing `/metrics` is built and promoted,
   Prometheus will discover the target but receive a 404; the dashboard has data after that release rolls out.
+- **Alerts**: Rules are provisioned from `platform/grafana/values.yaml` and sent to the `slack` contact point. They cover
+  Web Wizards leads that could not be emailed, and the contact service being down. Alerts cannot be sent while the node or
+  its internet connection is down.
 - **Grafana LAN URL**: `http://grafana.pttr-dev-lab` (no public route).
 - **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
 - **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
