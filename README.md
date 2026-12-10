@@ -378,6 +378,10 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
   and the kernel logs `apparmor="DENIED" operation="signal"`. `vault` and `frr-k8s` show the same denials, so this is
   node-wide. CNPG doesn't re-add `runAsNonRoot` or `fsGroup` when this field is set, so the values set them explicitly,
   along with `runAsUser` and `runAsGroup`. Seccomp stays `RuntimeDefault`.
+- **Primary restarts**: deleting or restarting the primary can refuse new connections for about 3 minutes. CNPG's smart
+  shutdown waits up to `smartShutdownTimeout` (180s by default) while app pools hold sessions open, and in the pre-merge
+  test promotion came 3m18s after the request. For planned work, switch over first with `kubectl cnpg promote postgres
+  <replica-instance>` (needs the `cnpg` plugin), where the old primary goes straight to a fast shutdown.
 - **Footprint**: `50m` CPU and `256Mi` memory requested per instance, `512Mi` memory limit, `shared_buffers: 32MB`,
   `max_connections: 100` (`postgres.resources` and `postgres.parameters` in values). Production totals `512Mi` requested
   and `1Gi` limit; each preview adds `256Mi` and `512Mi`.
@@ -405,14 +409,16 @@ Use this once, to move production from the old Postgres Deployment to the CNPG `
 **What the repo does and does not protect.** There is no health gate in front of an automated prune. `poke-db-prod`
 normally auto-syncs with prune. #111 installed the operator and set `autoSync: false` on it, but `root-bootstrap` has no
 sync policy in Git, so those only take effect once `root-bootstrap` has been synced. If `poke-db-prod` were still automated
-when the chart change reaches `main`, Argo CD would delete the old Deployment and `postgres-pvc` with no backup. So **do
-not merge the chart change until stage 1 and the storage prerequisite are done and verified.** Nothing in the repo enforces
-this order.
+when the chart change reaches `main`, Argo CD would delete the old Deployment and `postgres-pvc` with no backup.
+
+Stage 1 and the storage prerequisite are done, and the pre-merge tests have passed. **Don't merge the chart change outside a
+planned window:** merging starts stage 2, and any prod sync after that is the cutover. Nothing in the repo
+enforces this.
 
 Previews are not protected at all. They track `main` and auto-sync with prune, so merging the chart change replaces every
 open preview's database at once.
 
-**Before merging: stage 1, the storage prerequisite, the disk check, then the tests.**
+**Before merging: confirm stage 1 and the storage prerequisite are still live, and run the disk check.**
 
 **Stage 1: install the operator and make `poke-db-prod` manual.** Done through #111. Confirm it is live:
 
@@ -422,11 +428,10 @@ kubectl get crd clusters.postgresql.cnpg.io
 kubectl rollout status -n cnpg-system deploy/cloudnative-pg
 ```
 
-**Storage prerequisite: #112.** The `Cluster` asks for StorageClass `local-path-postgres`, and its PVCs stay Pending without
-it. Merge #112, then sync only its Application, since `root-bootstrap` may have other unsynced changes:
+**Storage prerequisite.** Done through #112. The `Cluster` asks for StorageClass `local-path-postgres`, and its PVCs stay
+Pending without it. Confirm it is live:
 
 ```bash
-argocd app sync root-bootstrap --resource argoproj.io:Application:local-path-postgres
 kubectl get storageclass local-path-postgres
 kubectl rollout status -n local-path-postgres deploy/local-path-postgres
 ```
@@ -438,39 +443,31 @@ df -h / /home
 ```
 
 Continue only with about 5 GiB free on `/` and 10 GiB free on `/home`. The data goes to `/home`, but the Postgres image
-still pulls onto `/`, where the kubelet starts evicting pods at 5% free.
+still pulls onto `/`, where the kubelet starts evicting pods at 5% free. The test's image pull used about 0.7 GiB of `/`.
+The 10 GiB is a safety margin, not a measured need: the full seed produced 123 MB of `pgdata` on the primary.
 
-**Pre-merge tests.** These run the branch on a throwaway preview, since real previews track `main`. The two extra
-`postgres` settings give it production's shape: 2 instances, a replication slot and `wal_keep_size: 128MB`. Number 9999
-stays inside the Vault role's `poke-db-pr-*` namespaces. Use the image tag from `values-prod.yaml`.
-
-`dispatcher-seed` is deleted as soon as it succeeds, and its logs with it, so capture logs while it runs. Start this in a
-second terminal before the sync. The Job appears once the `Cluster` and Deployments are healthy, and the workers are the
-ones writing as role `poke`.
+**Pre-merge tests.** These passed on the real node at `1725132`; the results are in #110. Rerun them if the chart changes.
+They apply the branch directly with `kubectl`, since real previews track `main`, in a throwaway namespace inside the Vault
+role's `poke-db-pr-*` pattern. The `postgres` settings give it production's shape: 2 instances, a replication slot and
+`wal_keep_size: 128MB`.
 
 ```bash
 NS=poke-db-pr-9999
-until kubectl get job -n $NS dispatcher-seed >/dev/null 2>&1; do sleep 5; done
-kubectl logs -n $NS -f job/dispatcher-seed --all-containers > seed.log &
-kubectl logs -n $NS -f -l app=worker --all-containers --prefix --max-log-requests=6 > worker.log
+helm dependency build apps/poke-db
+helm template $NS apps/poke-db -n $NS -f apps/poke-db/values-preview.yaml \
+  --set api.image.tag=<tag from values-prod.yaml> --set frontend.image.tag=<tag> \
+  --set postgres.instances=2 --set postgres.parameters.wal_keep_size=128MB \
+  --set routes.hostPrefix=pr-9999. --set assets.prefix=previews/pr-9999/ --set dispatcher.suspend=true > manifest.yaml
+# Remove the VaultStaticSecret poke-db-minio-secret from manifest.yaml. Without it, workers log
+# "asset storage disabled" and nothing writes to MinIO on the root disk.
+kubectl apply -n $NS -f manifest.yaml
 ```
 
-In the first terminal:
+Without Argo CD, the seed Job starts straight away, its init container waits for the `Cluster`, and the Job and its logs
+survive success. Follow it with `kubectl get job -n $NS dispatcher-seed -w`.
 
-```bash
-NS=poke-db-pr-9999
-argocd app create $NS --project default \
-  --repo https://github.com/JacobPotter/cluster-gitops.git --revision feat/poke-db-cloudnative-pg --path apps/poke-db \
-  --release-name $NS --values values.yaml --values values-preview.yaml \
-  --helm-set api.image.tag=<tag> --helm-set frontend.image.tag=<tag> \
-  --helm-set routes.hostPrefix=pr-9999. --helm-set assets.prefix=previews/pr-9999/ \
-  --helm-set postgres.instances=2 --helm-set postgres.parameters.wal_keep_size=128MB \
-  --dest-server https://kubernetes.default.svc --dest-namespace $NS --sync-option CreateNamespace=true
-argocd app sync $NS    # blocks until the seed hook has finished
-```
-
-1. **Full seed sizing.** While the seed runs, sample memory, connections and the slot from a third terminal. When it ends,
-   check restarts, disk and the logs.
+1. **Full seed sizing.** While the seed runs, sample memory, connections and the slot. When it ends, check restarts, disk
+   and the logs. Run `du` once per path: given both, it prints only `pgdata`, because `pg_wal` is nested inside it.
    ```bash
    NS=poke-db-pr-9999
    INSTANCES="-l cnpg.io/cluster=postgres,cnpg.io/podRole=instance"
@@ -486,10 +483,12 @@ argocd app sync $NS    # blocks until the seed hook has finished
    # After the seed
    kubectl get pods -n $NS $INSTANCES -L cnpg.io/instanceRole    # the RESTARTS column
    for pod in postgres-1 postgres-2; do
-     kubectl exec -n $NS $pod -c postgres -- \
-       du -sh /var/lib/postgresql/data/pgdata /var/lib/postgresql/data/pgdata/pg_wal
+     kubectl exec -n $NS $pod -c postgres -- du -sh /var/lib/postgresql/data/pgdata
+     kubectl exec -n $NS $pod -c postgres -- du -sh /var/lib/postgresql/data/pgdata/pg_wal
    done
-   grep -iE 'permission denied|must be owner' seed.log worker.log
+   kubectl logs -n $NS job/dispatcher-seed --all-containers | grep -iE 'permission denied|must be owner'
+   kubectl logs -n $NS -l app=worker --all-containers --prefix --tail=-1 --max-log-requests=6 \
+     | grep -iE 'permission denied|must be owner'
    kubectl logs -n $NS $PRIMARY -c postgres | grep -iE 'permission denied|must be owner'
    ```
    Pass:
@@ -502,8 +501,9 @@ argocd app sync $NS    # blocks until the seed hook has finished
    Otherwise raise `postgres.resources.limits.memory` or `postgres.storageSize` and repeat.
 2. **Clean stop and failover.** The old Deployment carried unconfined AppArmor and seccomp profiles, extra capabilities, a
    signal trap and a stale-PID cleanup. The CNPG `Cluster` keeps only the unconfined AppArmor profile, because Postgres
-   fails at startup without it on this node, so this tests whether the rest were still needed. Run this after the seed. CNPG advises switching over rather
-   than deleting a primary, because of the risk of data loss, so do this only on the throwaway app.
+   fails at startup without it on this node, so this tests whether the rest were still needed. Run this after the seed.
+   CNPG advises switching over rather than deleting a primary, because of the risk of data loss, so do this only on the
+   throwaway namespace.
    ```bash
    kubectl get pods -n $NS -L cnpg.io/instanceRole
    PRIMARY=$(kubectl get pods -n $NS -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
@@ -530,11 +530,13 @@ argocd app sync $NS    # blocks until the seed hook has finished
    - the deleted instance returns under the same name as a replica, the `Cluster` returns to `Cluster in healthy state`,
      and the new primary's slot is `active`.
 
-   The delete can take from seconds to about 3 minutes. CNPG's docs treat a deleted primary as a failover with a fast
-   shutdown, while the instance manager's termination handler starts a smart shutdown of up to `smartShutdownTimeout`
-   (180s), so either is acceptable. A delete that hangs towards CNPG's 1800s `stopDelay`, or an immediate shutdown, is a
+   Expect the delete to take about 3.5 minutes while the apps hold sessions open: the test took 212s, because the smart
+   shutdown waited out its full 180s (`smartShutdownTimeout`) before the fast shutdown. A delete that hangs towards CNPG's 1800s `stopDelay`, or an immediate shutdown, is a
    failure: **do not merge**.
-3. Clean up: `argocd app delete $NS --cascade --yes`.
+3. Clean up: `kubectl delete ns $NS`. In the test, this also removed the PVs.
+
+The tests don't cover asset mirroring to MinIO (it is off), Argo CD's health gate and PostSync hook (stage 3 is the first
+time those run), a replica's clean stop, or WAL behavior under a stalled replica.
 
 **Stage 2: merge this PR.** `poke-db-prod` goes OutOfSync and nothing changes in production.
 
@@ -565,13 +567,27 @@ k3s kubectl exec -n poke-db deploy/postgres -- sh -c \
 k3s kubectl exec -i -n poke-db deploy/postgres -- pg_restore --list < "$DUMP" | head    # must list the tables
 ```
 
-To keep the seed and worker logs, capture them in a second terminal as in the pre-merge
-tests, with `NS=poke-db`, because the Job is deleted when it succeeds. Then sync, **without `--prune`** (or with the UI's
-Prune checkbox unchecked), so the old Deployment and `postgres-pvc` stay in place:
+Under Argo CD, `dispatcher-seed` is deleted as soon as it succeeds, and its logs with it. To keep them, and the logs of the
+workers doing the writes as role `poke`, start this in a second terminal before the sync. The Job appears once the
+`Cluster` and Deployments are healthy.
+
+```bash
+NS=poke-db
+until kubectl get job -n $NS dispatcher-seed >/dev/null 2>&1; do sleep 5; done
+kubectl logs -n $NS -f job/dispatcher-seed --all-containers > seed.log &
+kubectl logs -n $NS -f -l app=worker --all-containers --prefix --max-log-requests=6 > worker.log
+```
+
+Then sync, **without `--prune`** (or with the UI's Prune checkbox unchecked), so the old Deployment and `postgres-pvc` stay
+in place:
 
 ```bash
 argocd app sync poke-db-prod
 ```
+
+If the seed's first attempt fails, let it retry. In the pre-merge test it exited with `job completed with 12 failed tasks`
+about 5 seconds after dispatch and succeeded on the container restart. The cause is unproven; workers being rolled by VSO's
+first secret sync is the likely one.
 
 The API and workers roll onto `postgres-rw` once the `Cluster` is ready. Argo CD's built-in `Cluster` health check holds the
 PostSync seed until the `Cluster` is healthy. The API serves an empty database until the seed fills it, which is the
