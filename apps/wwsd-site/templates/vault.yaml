@@ -1,0 +1,6 @@
+{{- /* Previews use the mail catcher, so they never receive the mailbox password. */ -}}
+{{- $secrets := .Values.vault.secrets -}}
+{{- if not .Values.mailCatcher.enabled -}}
+{{- $secrets = append $secrets .Values.smtpVaultSecret -}}
+{{- end -}}
+{{ include "common.vault" (dict "root" $ "name" "wwsd-site" "vault" (merge (dict "secrets" $secrets) .Values.vault)) }}

@@ -22,6 +22,17 @@ locals {
       type    = "CNAME"
       records = [var.primary_domain]
     }
+    www = {
+      name    = "www"
+      type    = "CNAME"
+      records = [var.primary_domain]
+    }
+    # wwsd-site PR previews (pr-<N>.<primary>).
+    wildcard = {
+      name    = "*"
+      type    = "CNAME"
+      records = [var.primary_domain]
+    }
   })
 
   manage_personal_zone = var.personal_domain_zone_id != null

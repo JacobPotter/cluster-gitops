@@ -1,13 +1,15 @@
 # ACL policies, one HCL file per workload under policies/.
 locals {
   policies = {
-    "poke-db-policy"      = "poke-db.hcl"
-    "minio-policy"        = "minio.hcl"
-    "argocd-policy"       = "argocd.hcl"
-    "grafana-policy"      = "grafana.hcl"
-    "portfolio-policy"    = "portfolio.hcl"
-    "cert-manager-policy" = "cert-manager.hcl"
-    "ddns-policy"         = "ddns.hcl"
+    "poke-db-policy"           = "poke-db.hcl"
+    "minio-policy"             = "minio.hcl"
+    "argocd-policy"            = "argocd.hcl"
+    "grafana-policy"           = "grafana.hcl"
+    "portfolio-policy"         = "portfolio.hcl"
+    "wwsd-site-policy"         = "wwsd-site.hcl"
+    "wwsd-site-preview-policy" = "wwsd-site-preview.hcl"
+    "cert-manager-policy"      = "cert-manager.hcl"
+    "ddns-policy"              = "ddns.hcl"
   }
 }
 

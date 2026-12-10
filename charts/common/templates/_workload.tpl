@@ -7,6 +7,7 @@ Component values:
   strategy:         raw Deployment strategy
   podAnnotations:   raw map added to the pod template metadata
   serviceAccountName, terminationGracePeriodSeconds
+  automountServiceAccountToken: bool (omitted -> Kubernetes default)
   imagePullSecrets: list of Secret names (dockerconfigjson) for private registries
   podSecurityContext, securityContext, resources: raw
   initContainers:   raw list
@@ -14,6 +15,7 @@ Component values:
   ports:            raw container ports list
   env, envFrom:     raw lists
   startupProbe, readinessProbe, livenessProbe: raw
+  lifecycle:        raw container lifecycle hooks
   volumeMounts, volumes: raw lists (in addition to persistence)
   persistence:      {claimName, size, accessModes, volumeName, mountPath}
                     -> renders a PVC and mounts it into the container
@@ -51,6 +53,9 @@ spec:
     spec:
       {{- with $s.serviceAccountName }}
       serviceAccountName: {{ . }}
+      {{- end }}
+      {{- if hasKey $s "automountServiceAccountToken" }}
+      automountServiceAccountToken: {{ $s.automountServiceAccountToken }}
       {{- end }}
       {{- with $s.imagePullSecrets }}
       imagePullSecrets:
@@ -123,6 +128,10 @@ spec:
           {{- end }}
           {{- with $s.livenessProbe }}
           livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $s.lifecycle }}
+          lifecycle:
             {{- toYaml . | nindent 12 }}
           {{- end }}
       {{- if or $p $s.volumes }}

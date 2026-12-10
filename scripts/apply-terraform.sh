@@ -159,6 +159,8 @@ VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_kv_secret_v2.minio|secret/data/minio|.data.data|secret/data/minio'
   'module.vault.vault_kv_secret_v2.argocd_notifications|secret/data/argocd/notifications|.data.data|secret/data/argocd/notifications'
   'module.vault.vault_kv_secret_v2.cert_manager_route53|secret/data/cert-manager/route53|.data.data|secret/data/cert-manager/route53'
+  'module.vault.vault_kv_secret_v2.wwsd_site_ghcr|secret/data/wwsd-site/ghcr|.data.data|secret/data/wwsd-site/ghcr'
+  'module.vault.vault_kv_secret_v2.wwsd_site_smtp|secret/data/wwsd-site/smtp|.data.data|secret/data/wwsd-site/smtp'
   'module.vault.vault_kv_secret_v2.ddns|secret/data/dns/ddns|.data.data|secret/data/dns/ddns'
 )
 

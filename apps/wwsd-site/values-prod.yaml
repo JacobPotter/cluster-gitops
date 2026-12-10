@@ -1,0 +1,11 @@
+# Production overrides. Image tags are managed by .github/workflows/promote.yml;
+# do not edit them by hand.
+#
+# sha-0000000 is a placeholder that does not exist. Both tags must be replaced by
+# the first promotion before wwsd-site-prod is added to bootstrap/values.yaml.
+web:
+  image:
+    tag: sha-0000000
+contact:
+  image:
+    tag: sha-0000000
