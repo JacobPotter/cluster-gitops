@@ -75,6 +75,11 @@ applications:
       - values-prod.yaml
     syncWave: 1
     notifications: true
+    # Manual until the CloudNativePG cutover is finished, so nothing prunes the
+    # old Postgres volume on its own. Remove in the runbook's last stage (README:
+    # "PokeDB Postgres cutover runbook"). Image promotions do not deploy to prod
+    # until then.
+    autoSync: false
 
   - name: open-webui
     path: apps/open-webui

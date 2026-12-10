@@ -15,6 +15,11 @@ namespace:
 # short-lived previews do not need, and would double the database footprint.
 postgres:
   instances: 1
+  parameters:
+    # No standby to keep WAL for. Saves real disk, since previews share the node.
+    # storageSize stays at the default: a preview seeds the same data, and
+    # local-path reserves nothing for the unused part.
+    wal_keep_size: "0"
 
 routes:
   # Previews are served over plain HTTP: the gateway certificate covers only

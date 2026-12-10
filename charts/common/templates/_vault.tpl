@@ -12,6 +12,7 @@ vault:
     - name: <VaultStaticSecret name>
       path: <kv-v2 path>
       destination: <k8s Secret name>   # defaults to name
+      destinationLabels: <map>         # optional, labels for the destination Secret
       type: <k8s Secret type>          # optional, e.g. kubernetes.io/dockerconfigjson
       transformation: <raw VSO destination.transformation>   # optional
       mount: secret
@@ -52,6 +53,10 @@ spec:
     name: {{ .destination | default .name }}
     create: true
     overwrite: true
+    {{- with .destinationLabels }}
+    labels:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- with .type }}
     type: {{ . }}
     {{- end }}

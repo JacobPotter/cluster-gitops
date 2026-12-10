@@ -14,7 +14,8 @@ api:
     tag: latest
     pullPolicy: Always
   config:
-    # CloudNativePG primary service; owner role of the app database.
+    # CloudNativePG primary service. DB_NAME and DB_USER must match
+    # postgres.database and postgres.owner (see the note there).
     DB_HOST: postgres-rw
     DB_NAME: poke
     DB_USER: poke
@@ -32,23 +33,44 @@ frontend:
 postgres:
   image:
     repository: ghcr.io/cloudnative-pg/postgresql
-    tag: "16"
+    # Immutable build tag: major.minor, build timestamp, flavor, Debian release.
+    # CNPG reads the major version from the tag. Bump it by hand.
+    tag: 16.16-202612070809-standard-trixie
   # One primary plus one streaming replica; CNPG promotes the replica on failure.
   instances: 2
+  # database and owner are set in four places that must change together: here,
+  # api.config.DB_NAME and DB_USER, and the username text of the
+  # poke-db-postgres-app secret below. CNPG refuses a secret whose username
+  # differs from owner. Both are fixed at initdb, so changing them on a running
+  # Cluster does not rename anything.
   database: poke
   owner: poke
-  # Per instance; each instance gets its own PVC.
-  storageSize: 1Gi
+  # Per instance; each instance gets its own PVC. local-path does not enforce
+  # this, so the real limit is the node's disk.
+  storageSize: 2Gi
+  # Sized for one full seed; re-check with the README's pre-merge test.
+  # CNPG sets restart_after_crash=off, so one OOM-killed backend restarts the
+  # instance. Requests are below limits (Burstable) to keep the node footprint
+  # small.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
-    limits:
       memory: 256Mi
+    limits:
+      memory: 512Mi
   # CNPG requires string values.
   parameters:
     shared_buffers: 32MB
-    max_connections: "50"
+    # Three workers at WORKER_CONCURRENCY=4, the API, the dispatcher and CNPG
+    # share these. The app sets no pool limit.
+    max_connections: "100"
+    # CNPG's HA replication slot, on by default, is what protects the replica.
+    # This is only a small floor below CNPG's 512MB default.
+    wal_keep_size: 128MB
+    # Slots retain WAL without limit by default. Past this cap the replica's
+    # slot is lost and the replica must be re-cloned; the primary keeps running.
+    # Matches PostgreSQL's default max_wal_size.
+    max_slot_wal_keep_size: 1GB
 
 # Redis response cache for the API (JacobPotter/poke-db#40).
 redis:
@@ -122,14 +144,22 @@ vault:
     - name: poke-db-api-secret
       path: poke-db/api
       destination: api-secret
+      # Everything that reads DB_PASSWORD from api-secret as env. CNPG changes
+      # the role password on rotation, so these must restart to pick it up.
       rolloutRestartTargets:
         - kind: Deployment
           name: api
-    # CNPG superuser and app owner credentials as basic-auth Secrets. CNPG
-    # updates role passwords when these change, so no restart targets.
+        - kind: Deployment
+          name: worker
+    # CNPG superuser and app owner credentials as basic-auth Secrets. CNPG sets
+    # the role passwords from them, so no Postgres restart. The operator only
+    # watches a Secret it does not own if it has the cnpg.io/reload label;
+    # without the label a rotation waits for the next Cluster reconcile.
     - name: poke-db-postgres-superuser
       path: poke-db/postgres
       destination: postgres-superuser
+      destinationLabels:
+        cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
       transformation:
         excludeRaw: true
@@ -143,11 +173,14 @@ vault:
     - name: poke-db-postgres-app
       path: poke-db/api
       destination: postgres-app
+      destinationLabels:
+        cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
       transformation:
         excludeRaw: true
         excludes: [".*"]
         templates:
+          # Must match postgres.owner.
           username:
             text: poke
           password:
@@ -160,3 +193,5 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: api
+        - kind: Deployment
+          name: worker
