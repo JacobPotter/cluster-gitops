@@ -16,3 +16,9 @@ import {
   to = aws_route53domains_registered_domain.personal[0]
   id = each.value
 }
+
+# Created by hand in the Route 53 console during the Google Workspace move.
+import {
+  to = module.primary.aws_route53_record.this["dkim_google"]
+  id = "Z073642030CS7GIUTBWTC_google._domainkey.webwizardssoftware.com_TXT"
+}
