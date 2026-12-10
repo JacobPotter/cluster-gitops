@@ -78,12 +78,14 @@ terraform import module.github.github_repository_ruleset.default_branch cluster-
 
 While in `evaluate`, open a test PR and merge it, and wait for one promote push. Rule Insights should show the PR merge passing and the promote push as bypassed by the App.
 
+Confirmed on 2026-12-10: this repository's plan rejects `evaluate` (422, "upgrade to Enterprise"), so the ruleset was created `disabled`, a no-op promote dispatch succeeded with the App token, and the committed default is now `active`.
+
 ## 4. Enforce ⛔
 
 Change the default of `enforcement` in `terraform/github/variables.tf` to `"active"` and commit it, so the stack in Git matches the live ruleset. Then:
 
 ```bash
-terraform plan -out=tfplan     # Expect: 1 to change, enforcement "evaluate" -> "active"
+terraform plan -out=tfplan     # Expect: 1 to change, enforcement "disabled" (or "evaluate") -> "active"
 terraform apply tfplan
 gh api "repos/$REPO/rulesets/$(terraform output -raw ruleset_id)" --jq '{enforcement, bypass_actors, rules: [.rules[].type]}'
 ```

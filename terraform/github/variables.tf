@@ -11,9 +11,9 @@ variable "repository" {
 }
 
 variable "enforcement" {
-  description = "Ruleset enforcement. Start with evaluate, switch to active after a test promote dispatch succeeds."
+  description = "Ruleset enforcement: active, or disabled to pause it. evaluate needs GitHub Enterprise and is rejected on this plan (docs/github-ruleset.md)."
   type        = string
-  default     = "evaluate"
+  default     = "active"
 }
 
 variable "promoter_app_id" {
