@@ -32,6 +32,13 @@ applications:
     syncWave: -2
     serverSideApply: true   # CNPG CRDs exceed the client-side apply annotation limit.
 
+  - name: cert-manager
+    path: platform/cert-manager
+    namespace: cert-manager
+    # VSO's CRDs are installed at wave -2; cert-manager follows at -1.
+    syncWave: -1
+    serverSideApply: true   # Large CRDs; avoids the client-side apply annotation limit.
+
   - name: vault
     path: platform/vault
     namespace: vault

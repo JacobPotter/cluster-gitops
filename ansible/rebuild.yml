@@ -18,8 +18,6 @@
         that:
           - kms_aws_access_key_id | default('') | length > 0
           - kms_aws_secret_access_key | default('') | length > 0
-          - tls_certificate | default('') | length > 0
-          - tls_private_key | default('') | length > 0
         fail_msg: >-
           Missing secrets. Create inventory/group_vars/all/secrets.yml from
           secrets.example.yml and run with --ask-vault-pass (see ansible/README.md).
@@ -217,6 +215,16 @@
       changed_when: "'unchanged' not in kms_secret.stdout"
       no_log: true
 
+    - name: Warn that the static TLS Secret will not be created without both PEM values
+      ansible.builtin.debug:
+        msg: >-
+          tls_certificate and tls_private_key are optional until the cert-manager
+          cutover; without both, {{ tls_secret_name }} will not be created during
+          this rebuild and HTTPS will be unavailable until cert-manager issues it.
+      when: >-
+        (tls_certificate | default('') | length == 0) or
+        (tls_private_key | default('') | length == 0)
+
     - name: Create {{ tls_secret_name }}
       ansible.builtin.command: kubectl apply -f -
       args:
@@ -234,6 +242,9 @@
             tls.key: "{{ tls_private_key }}"
       register: tls_secret
       changed_when: "'unchanged' not in tls_secret.stdout"
+      when: >-
+        (tls_certificate | default('') | length > 0) and
+        (tls_private_key | default('') | length > 0)
       no_log: true
 
     - name: Apply the root Application
@@ -380,7 +391,8 @@
     # terraform/vault-config owns the KV mount, policies, Kubernetes auth and
     # the baseline secrets; VSO cannot authenticate until this has run. Seed
     # values from secrets.yml are passed only when set: otherwise Terraform
-    # generates random passwords (placeholders for the GitHub App).
+    # generates random passwords (placeholders for the GitHub App and the
+    # Route53 access keys).
     - name: Apply Vault configuration (Terraform)
       ansible.builtin.command: "{{ repo_root }}/scripts/apply-terraform.sh --keys-file {{ vault_keys_file }} --auto-approve vault-config"
       args:
@@ -394,6 +406,10 @@
           TF_VAR_github_app_id: "{{ github_app_id | default('') }}"
           TF_VAR_github_app_installation_id: "{{ github_app_installation_id | default('') }}"
           TF_VAR_github_app_private_key: "{{ github_app_private_key | default('') }}"
+          TF_VAR_cert_manager_route53_access_key_id: "{{ cert_manager_route53_access_key_id | default('') }}"
+          TF_VAR_cert_manager_route53_secret_access_key: "{{ cert_manager_route53_secret_access_key | default('') }}"
+          TF_VAR_ddns_route53_access_key_id: "{{ ddns_route53_access_key_id | default('') }}"
+          TF_VAR_ddns_route53_secret_access_key: "{{ ddns_route53_secret_access_key | default('') }}"
       register: vault_config
       changed_when: "'Resources: 0 added, 0 changed, 0 destroyed' not in vault_config.stdout"
 

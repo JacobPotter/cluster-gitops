@@ -2,8 +2,9 @@
 # Each gets namespace poke-db-pr-<N>, its own Postgres, and PR-specific
 # images (pr-<N>) published by CI, and assets under previews/pr-<N>/ in the
 # shared poke-assets MinIO bucket. Routes are exposed at http://pr-<N>.poke-db.pttr-dev-lab and
-# http://pr-<N>.poke-db.webwizardssoftware.com (HTTP only: the certificate does
-# not cover *.poke-db; see apps/poke-db/values-preview.yaml).
+# http://pr-<N>.poke-db.webwizardssoftware.com (HTTP until the cert-manager
+# certificate covering *.poke-db is enabled; then HTTPS with a redirect, see
+# apps/poke-db/values-preview.yaml and platform/gateway/values.yaml).
 # The refresh-db-seed PostSync hook seeds it on first sync.
 # Removing the label or closing the PR deletes the Application, and with it
 # the namespace (values-preview.yaml sets namespace.manage, so the chart owns

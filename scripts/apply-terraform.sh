@@ -21,8 +21,13 @@
 #
 # Seed values for baseline secrets are read from TF_VAR_poke_db_password,
 # TF_VAR_minio_root_user, TF_VAR_minio_root_password, TF_VAR_github_app_id,
-# TF_VAR_github_app_installation_id and TF_VAR_github_app_private_key. They are
-# used only when a secret does not exist yet (random or placeholder otherwise).
+# TF_VAR_github_app_installation_id, TF_VAR_github_app_private_key,
+# TF_VAR_cert_manager_route53_access_key_id,
+# TF_VAR_cert_manager_route53_secret_access_key,
+# TF_VAR_ddns_route53_access_key_id and TF_VAR_ddns_route53_secret_access_key
+# (the Route53 keys come from `aws iam create-access-key` for the IAM users in
+# terraform/dns; see docs/route53-cutover.md). They are used only when a secret
+# does not exist yet (random or placeholder otherwise).
 #
 # Environment Variables:
 #   VAULT_NAMESPACE   Namespace of the Vault service (default: vault)
@@ -153,6 +158,8 @@ VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_kv_secret_v2.poke_db_postgres|secret/data/poke-db/postgres|.data.data|secret/data/poke-db/postgres'
   'module.vault.vault_kv_secret_v2.minio|secret/data/minio|.data.data|secret/data/minio'
   'module.vault.vault_kv_secret_v2.argocd_notifications|secret/data/argocd/notifications|.data.data|secret/data/argocd/notifications'
+  'module.vault.vault_kv_secret_v2.cert_manager_route53|secret/data/cert-manager/route53|.data.data|secret/data/cert-manager/route53'
+  'module.vault.vault_kv_secret_v2.ddns|secret/data/dns/ddns|.data.data|secret/data/dns/ddns'
 )
 
 import_existing() { # <tf dir> <entries...>

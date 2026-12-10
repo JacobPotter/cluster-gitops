@@ -2,11 +2,36 @@ name: envoy-gateway
 gatewayClassName: eg
 tlsSecretName: webwizardssoftware-tls
 
-# Public hostnames redirected from HTTP to HTTPS (301).
-# poke-db previews (pr-N.poke-db.webwizardssoftware.com) are deliberately not
-# redirected: the certificate does not cover *.poke-db, so they are served over
-# HTTP (apps/poke-db/values-preview.yaml). Add "*.poke-db.webwizardssoftware.com"
-# back once a certificate covers it.
+# Wildcard certificate for the HTTPS listener, issued into tlsSecretName by
+# cert-manager (platform/cert-manager). A wildcard matches one label, so
+# *.poke-db is listed for the PR previews. jacobpotter.io is the planned
+# personal domain (terraform/dns var.personal_domain); change it here too if
+# another name is registered.
+# Disabled by default: the gateway auto-syncs, and an enabled Certificate
+# starts ACME orders at once (they fail until both zones are delegated) and,
+# once staging issues, replaces the trusted certificate in tlsSecretName.
+# Enable only as described in docs/route53-cutover.md section 9 (zones
+# delegated, Secret backed up, preview HTTP override removed), with
+# letsencrypt-staging first, then letsencrypt-prod.
+certificate:
+  enabled: false
+  issuer: letsencrypt-staging
+  renewBefore: 720h
+  dnsNames:
+    - webwizardssoftware.com
+    - "*.webwizardssoftware.com"
+    - "*.poke-db.webwizardssoftware.com"
+    - jacobpotter.io
+    - "*.jacobpotter.io"
+  # Redirected from HTTP to HTTPS only while the certificate is enabled: the
+  # current certificate does not cover them. The wildcard covers the poke-db
+  # previews (pr-N.poke-db.webwizardssoftware.com).
+  httpsRedirectHosts:
+    - "*.poke-db.webwizardssoftware.com"
+    - jacobpotter.io
+    - www.jacobpotter.io
+
+# Public hostnames always redirected from HTTP to HTTPS (301).
 httpsRedirectHosts:
   - argo.webwizardssoftware.com
   - poke-db.webwizardssoftware.com

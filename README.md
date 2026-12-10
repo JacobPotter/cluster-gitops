@@ -411,7 +411,9 @@ open preview's database at once.
 
 ```bash
 git switch -c chore/poke-db-cnpg-prep origin/main
-git checkout origin/feat/poke-db-cloudnative-pg -- platform/cloudnative-pg bootstrap/values.yaml
+git checkout origin/feat/poke-db-cloudnative-pg -- platform/cloudnative-pg
+git diff origin/main...origin/feat/poke-db-cloudnative-pg -- bootstrap/values.yaml | git apply --index
+git diff --cached -- bootstrap/values.yaml    # only the cloudnative-pg entry and autoSync: false
 git commit -m "chore(poke-db): install CloudNativePG and pause prod auto-sync"
 # Push and merge this as its own PR, then:
 argocd app sync root-bootstrap

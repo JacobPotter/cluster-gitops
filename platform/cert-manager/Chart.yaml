@@ -1,0 +1,12 @@
+apiVersion: v2
+name: platform-cert-manager
+description: cert-manager with Let's Encrypt ClusterIssuers using the Route53 DNS-01 solver, keys synced from Vault.
+type: application
+version: 0.1.0
+dependencies:
+  - name: cert-manager
+    version: v1.21.3
+    repository: https://charts.jetstack.io
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

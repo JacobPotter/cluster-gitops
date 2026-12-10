@@ -1,0 +1,39 @@
+{{- $ci := .Values.clusterIssuers }}
+{{- $r53 := $ci.route53 }}
+{{- range $i, $issuer := required "clusterIssuers.issuers is required" $ci.issuers }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ $issuer.name }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "cert-manager") | nindent 4 }}
+  annotations:
+    # After the webhook Deployment is healthy, so admission does not reject them.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  acme:
+    server: {{ required "clusterIssuers.issuers[].server is required" $issuer.server }}
+    {{- with $ci.email }}
+    email: {{ . }}
+    {{- end }}
+    privateKeySecretRef:
+      name: {{ $issuer.name }}-account-key
+    solvers:
+      - dns01:
+          # Write the TXT record at _acme-challenge.<name> itself; the IAM policy
+          # only allows _acme-challenge.* TXT records in the managed zones.
+          cnameStrategy: None
+          # Zones are found by name (ListHostedZonesByName), so one issuer
+          # serves every managed domain.
+          route53:
+            region: {{ $r53.region }}
+            accessKeyIDSecretRef:
+              name: {{ $r53.secretName }}
+              key: {{ $r53.accessKeyIDKey }}
+            secretAccessKeySecretRef:
+              name: {{ $r53.secretName }}
+              key: {{ $r53.secretAccessKeyKey }}
+{{- end }}
