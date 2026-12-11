@@ -1,0 +1,89 @@
+# Grafana Loki, one instance with filesystem storage on webwizards-lab-2.
+# Alloy (platform/alloy) pushes pod logs, node journald, Kubernetes events,
+# OTLP logs and Faro (frontend) logs. Grafana queries it as datasource `loki`.
+# See docs/observability.md.
+loki:
+  deploymentMode: Monolithic
+  fullnameOverride: loki
+
+  loki:
+    # Single tenant: everything in the cluster writes and reads the same logs.
+    auth_enabled: false
+    commonConfig:
+      replication_factor: 1
+    storage:
+      type: filesystem
+    schemaConfig:
+      configs:
+        - from: "2026-12-01"
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+    # 14 days of logs; the compactor deletes older chunks.
+    compactor:
+      retention_enabled: true
+      delete_request_store: filesystem
+    limits_config:
+      retention_period: 336h
+      reject_old_samples: true
+      reject_old_samples_max_age: 168h
+      allow_structured_metadata: true
+      volume_enabled: true
+      max_query_series: 5000
+      # OTLP logs: keep these resource attributes as labels (the rest becomes
+      # structured metadata).
+      otlp_config:
+        resource_attributes:
+          attributes_config:
+            - action: index_label
+              attributes:
+                - service.name
+                - service.namespace
+                - deployment.environment
+                - k8s.namespace.name
+    pattern_ingester:
+      enabled: true
+
+  singleBinary:
+    replicas: 1
+    persistence:
+      enabled: true
+      size: 40Gi
+    # Observability data lives on the node with the large disk (#118).
+    nodeSelector:
+      webwizardssoftware.com/observability: "true"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 3Gi
+
+  # Simple scalable / distributed targets are unused in Monolithic mode.
+  write:
+    replicas: 0
+  read:
+    replicas: 0
+  backend:
+    replicas: 0
+
+  # Not needed for one instance on a small cluster.
+  gateway:
+    enabled: false
+  chunksCache:
+    enabled: false
+  resultsCache:
+    enabled: false
+  lokiCanary:
+    enabled: false
+  test:
+    enabled: false
+
+  # Alerting lives in Grafana; no Loki ruler ConfigMap sidecar (and no
+  # cluster-wide ConfigMap watch RBAC).
+  sidecar:
+    rules:
+      enabled: false

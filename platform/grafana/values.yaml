@@ -31,6 +31,55 @@ grafana:
           access: proxy
           url: http://prometheus-server
           isDefault: true
+          jsonData:
+            # Exemplars carry the OTel trace_id: link them to the trace.
+            exemplarTraceIdDestinations:
+              - name: trace_id
+                datasourceUid: tempo
+        # Logs (platform/loki). $$ escapes Grafana's env-var expansion in
+        # provisioning files.
+        - name: Loki
+          type: loki
+          uid: loki
+          access: proxy
+          url: http://loki:3100
+          jsonData:
+            maxLines: 1000
+            derivedFields:
+              # OTLP logs and Alloy-parsed JSON logs: trace_id is structured metadata.
+              - name: TraceID
+                matcherType: label
+                matcherRegex: trace_id
+                datasourceUid: tempo
+                url: "$${__value.raw}"
+                urlDisplayLabel: View trace
+              # Plain JSON log lines that still carry "trace_id" in the body.
+              - name: TraceIDInBody
+                matcherRegex: '"trace_id":"([0-9a-f]{32})"'
+                datasourceUid: tempo
+                url: "$${__value.raw}"
+                urlDisplayLabel: View trace
+        # Traces (platform/tempo).
+        - name: Tempo
+          type: tempo
+          uid: tempo
+          access: proxy
+          url: http://tempo:3200
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+              spanStartTimeShift: "-5m"
+              spanEndTimeShift: "5m"
+              filterByTraceID: true
+              filterBySpanID: false
+            tracesToMetrics:
+              datasourceUid: prometheus
+            serviceMap:
+              datasourceUid: prometheus
+            nodeGraph:
+              enabled: true
+            lokiSearch:
+              datasourceUid: loki
   # Rules name their contact point directly, so the notification policy tree
   # stays editable in Grafana. The chart evaluates this block as a Helm template.
   alerting:
