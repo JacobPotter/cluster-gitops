@@ -15,7 +15,7 @@ The goal of this initiative is hands-on practice with production distributed sys
 
 ## 2. Infrastructure & Compute Profile
 
-The system leverages the local development environment (`potter-dev-lab`) and Kubernetes cluster (`cluster-gitops`) with the following compute profile:
+The system leverages the local development environment (`webwizards-lab-1`) and Kubernetes cluster (`cluster-gitops`) with the following compute profile:
 
 | Subsystem | Specification / Allocation | Primary Roles |
 | :--- | :--- | :--- |

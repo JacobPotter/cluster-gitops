@@ -6,6 +6,12 @@ image:
 # Ollama runs on the node; reached through the host IP.
 ollamaPort: 11434
 
+# Open WebUI reaches Ollama at status.hostIP, so it must run on the node that
+# runs Ollama. If that node is down, the pod stays Pending rather than starting
+# without a model server. See docs/node-placement.md.
+nodeSelector:
+  webwizardssoftware.com/ollama: "true"
+
 storageSize: 10Gi
 
 routes:

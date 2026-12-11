@@ -5,6 +5,10 @@ prometheus:
     persistentVolume:
       enabled: true
       size: 8Gi
+    # local-path volumes are node-bound: keep the pod (and a new PVC after a
+    # rebuild) on a stateful node. See docs/node-placement.md.
+    nodeSelector:
+      webwizardssoftware.com/stateful: "true"
   alertmanager:
     enabled: false
   prometheus-pushgateway:

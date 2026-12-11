@@ -29,6 +29,11 @@ spec:
     {{- toYaml .Values.postgres.podSecurityContext | nindent 4 }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
+  {{- with .Values.postgres.nodeSelector }}
+  affinity:
+    nodeSelector:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
   storage:
     storageClass: {{ .Values.postgres.storageClass }}
     size: {{ .Values.postgres.storageSize }}
