@@ -55,6 +55,11 @@ loki:
     # Observability data lives on the node with the large disk (#118).
     nodeSelector:
       webwizardssoftware.com/observability: "true"
+    # Scraped by Prometheus (kubernetes-pods job), e.g. for
+    # loki_discarded_samples_total in the telemetry-dropped alert.
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "3100"
     resources:
       requests:
         cpu: 100m

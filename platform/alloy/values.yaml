@@ -372,3 +372,9 @@ routes:
 # requests at most.
 rumRateLimit:
   requestsPerMinute: 120
+
+# ReferenceGrant for Envoy proxy traces (templates/referencegrant.yaml): the
+# EnvoyProxy in fromNamespace may reference this Service.
+envoyTracing:
+  fromNamespace: envoy-gateway-system
+  service: alloy-gateway
