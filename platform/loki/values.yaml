@@ -87,37 +87,3 @@ loki:
   sidecar:
     rules:
       enabled: false
-
-# k6 load test (templates/loadtest.yaml, files/loadtest.js): plain HTTP pushes
-# and range queries, no xk6 extension. The CronJob is suspended, so it only
-# runs when started by hand (see the template). It writes to the same tenant as
-# real logs, under job="loki-loadtest" (kept 14 days), and its pushes count
-# against the tenant's ingestion rate limit (4 MB/s by default); the default
-# load is about 0.5 MB/s (rate x streams x linesPerStream x lineSize).
-loadTest:
-  enabled: true
-  image:
-    repository: grafana/k6
-    tag: "1.8.3"
-  # Required by the CronJob API; never fires while suspended.
-  schedule: "0 0 1 1 *"
-  duration: 5m
-  push:
-    # Push requests per second.
-    rate: 10
-    streams: 4
-    linesPerStream: 50
-    # Bytes per log line.
-    lineSize: 256
-  query:
-    # query_range requests per second.
-    rate: 2
-  # k6 metrics (k6_http_req_duration_*, k6_checks_rate, ...) go to Prometheus
-  # through its remote-write receiver, tagged with the run. Empty disables.
-  prometheusRemoteWriteUrl: http://prometheus-server.monitoring.svc.cluster.local/api/v1/write
-  resources:
-    requests:
-      cpu: 200m
-      memory: 128Mi
-    limits:
-      memory: 512Mi
