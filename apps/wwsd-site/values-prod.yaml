@@ -5,7 +5,7 @@
 # the first promotion before wwsd-site-prod is added to bootstrap/values.yaml.
 web:
   image:
-    tag: sha-0000000
+    tag: sha-49e69bf
 contact:
   image:
-    tag: sha-0000000
+    tag: sha-49e69bf
