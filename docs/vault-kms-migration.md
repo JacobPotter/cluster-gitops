@@ -19,7 +19,9 @@ applying Terraform or restarting Vault.
   managed KMS key and alias `alias/vault-auto-unseal`, and imports the existing
   `vault-kms-access` inline policy before restricting it to that key. Terraform
   credentials are supplied by the operator's AWS CLI environment/profile, not
-  by Terraform variables or files in the repository.
+  by Terraform variables or files in the repository. Use
+  `AWS_PROFILE=terraform-process`: the AWS provider can't read `aws login`
+  sessions (see `docs/terraform-state.md`, "AWS credentials").
 - `platform/vault/` is an umbrella Helm chart over `hashicorp/vault` 0.28.1.
   Its `values.yaml` retains the chart's listener and `/vault/data` file
   storage settings and adds the `awskms` seal block. The `vault` Application
