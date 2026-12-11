@@ -14,11 +14,11 @@ routes:
     port: 8080
   public:
     hosts:
-      - open-webui.pttr-dev-lab
-      - chat.pttr-dev-lab
-      - ai.pttr-dev-lab
+      - open-webui.webwizards-lab
+      - chat.webwizards-lab
+      - ai.webwizards-lab
   lan:
     hosts:
-      - open-webui.pttr-dev-lab
-      - chat.pttr-dev-lab
-      - ai.pttr-dev-lab
+      - open-webui.webwizards-lab
+      - chat.webwizards-lab
+      - ai.webwizards-lab

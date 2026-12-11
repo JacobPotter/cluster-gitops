@@ -49,7 +49,7 @@ cluster-gitops/
 │   │   ├── files/notifications.yaml         # Notification services, triggers, templates
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
 │   ├── cloudnative-pg/                      # Umbrella: cloudnative-pg operator + CRDs (namespace cnpg-system)
-│   ├── dns/                                 # LAN DNS: Blocky (ad blocking) + k8s_gateway for *.pttr-dev-lab
+│   ├── dns/                                 # LAN DNS: Blocky (ad blocking) + k8s_gateway for *.webwizards-lab
 │   │   ├── values.yaml                      # Blocky config (upstreams, lists), k8s_gateway image and zone
 │   │   └── templates/                       # blocky.yaml, k8s-gateway.yaml (narrow RBAC)
 │   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
@@ -79,7 +79,8 @@ cluster-gitops/
 │   └── modules/minio/                       # Buckets + lifecycle, IAM policies, service users, credentials to Vault
 ├── scripts/
 │   ├── apply-terraform.sh                   # Port-forward Vault/MinIO and apply terraform/vault-config, minio-config
-│   └── validate-charts.sh                   # Build, lint, and render every chart
+│   ├── validate-charts.sh                   # Build, lint, and render every chart
+│   └── verify-lan-dns.sh                    # Read-only LAN DNS checks (Blocky, LAN zone, node records)
 └── README.md
 ```
 
@@ -135,7 +136,7 @@ graph TD
 
 1. **Vault CE Server (`platform/vault`)**:
    - Umbrella chart over the official `hashicorp/vault` Helm chart, deployed as a single-replica StatefulSet in the `vault` namespace with a 10Gi PVC mounted at `/vault/data`.
-   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and internal Envoy Gateway route (`vault.pttr-dev-lab`) declared in `platform/vault/values.yaml`.
+   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and internal Envoy Gateway route (`vault.webwizards-lab`) declared in `platform/vault/values.yaml`.
    - Upstream Helm packaging maintains StatefulSet, ConfigMap, and Service lifecycle cleanly.
 
 2. **Vault Secrets Operator (`platform/vault-secrets-operator`)**:
@@ -217,7 +218,7 @@ You can manage secrets in Vault using any of the following methods:
   vault kv put -mount=secret <path> <KEY>=<VALUE>
   ```
 - **Option C: Vault Web UI**:
-  - Access `http://vault.pttr-dev-lab` (LAN) or via port-forwarding.
+  - Access `http://vault.webwizards-lab` (LAN) or via port-forwarding.
   - Authenticate using the root token or user credentials.
   - Navigate to **Secrets** > **secret** > `<path>` and edit secret key-values.
 
@@ -417,7 +418,7 @@ data source at `http://prometheus-server`.
 - **Alerts**: Rules are provisioned from `platform/grafana/values.yaml` and sent to the `slack` contact point. They cover
   Web Wizards leads that could not be emailed, and the contact service being down. Alerts cannot be sent while the node or
   its internet connection is down.
-- **Grafana LAN URL**: `http://grafana.pttr-dev-lab` (no public route).
+- **Grafana LAN URL**: `http://grafana.webwizards-lab` (no public route).
 - **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
 - **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
 
@@ -463,7 +464,7 @@ Open WebUI provides a ChatGPT-compatible web interface connected to the host Oll
 - **Internal Service Endpoint**: `http://open-webui.open-webui.svc.cluster.local:8080`
 - **Host Ollama Integration**: Connected to Ollama via downward API (`status.hostIP:11434`).
 - **Persistent Storage**: Backed by a 10Gi RWO volume for sqlite metadata, chats, and user settings.
-- **Routing**: Strictly internal LAN access via `http://open-webui.pttr-dev-lab`, `http://chat.pttr-dev-lab`, or `http://ai.pttr-dev-lab` (no external exposure).
+- **Routing**: Strictly internal LAN access via `http://open-webui.webwizards-lab`, `http://chat.webwizards-lab`, or `http://ai.webwizards-lab` (no external exposure).
 
 ---
 
@@ -477,7 +478,7 @@ graph LR
   DHCP[Router DHCP] -->|DNS 1| Blocky
   DHCP -->|DNS 2| RouterDNS[Router DNS]
   Client[LAN client] -->|53 on 192.168.0.214| Blocky
-  Blocky -->|pttr-dev-lab| K8sGW[k8s_gateway]
+  Blocky -->|webwizards-lab| K8sGW[k8s_gateway]
   K8sGW -->|reads| Routes[HTTPRoutes + Gateway]
   Blocky -->|other names, DNS-over-TLS| Upstream[Cloudflare / Quad9]
   RouterDNS --> Upstream
@@ -490,9 +491,14 @@ graph LR
   logs. The address is LAN-only: there is no router port-forward.
 - **Filtering**: names on the `ads` denylists resolve to `0.0.0.0`; allowlist entries override them. Everything else goes
   to the DNS-over-TLS upstreams, never to CoreDNS or the router. Blocky serves queries while the lists download.
-- **`*.pttr-dev-lab`**: Blocky forwards the zone to `k8s-gateway` (ClusterIP), which answers with the Gateway address
+- **`*.webwizards-lab`**: Blocky forwards the zone to `k8s-gateway` (ClusterIP), which answers with the Gateway address
   (`192.168.0.215`) for any HTTPRoute hostname, including PR previews, and NXDOMAIN for unknown names. It answers A
-  records only. `*.webwizardssoftware.com` still resolves through public DNS.
+  records only. `*.webwizardssoftware.com` still resolves through public DNS. The zone was `pttr-dev-lab` until the
+  rename to `webwizards-lab`; old names now return NXDOMAIN.
+- **Node names**: `webwizards-lab-1.home.arpa` (`192.168.0.213`) and `webwizards-lab-2.home.arpa` (`192.168.0.49`) are
+  Blocky `customDNS` records in `platform/dns/values.yaml`, because the router can't serve local names. `home.arpa`
+  (RFC 8375) is kept apart from the `webwizards-lab` zone. Keep the records in sync with `ansible/inventory/hosts.yml`
+  and the router's DHCP reservations.
 - **k8s_gateway** (`ghcr.io/k8s-gateway/k8s_gateway`) is templated locally rather than through the upstream chart, so
   its ClusterRole is limited to `get` on the `gatewayclasses`/`httproutes` CRDs and `list`/`watch` on Gateways and
   HTTPRoutes. When bumping its image, recheck which resources the new version reads (see the comment in
@@ -522,23 +528,42 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
    different address, change the `dns` pool in `platform/metallb/values.yaml` first. An address conflict breaks DNS.
 2. **Merge and wait** for the `metallb` and `dns` Applications to be Synced and Healthy, and for
    `kubectl -n dns get svc blocky` to show `EXTERNAL-IP 192.168.0.214`.
-3. **Test from one client** before touching DHCP:
+3. **Test from one client** before touching DHCP. `scripts/verify-lan-dns.sh -L` runs these checks plus the node
+   records (`-L` skips the local-resolver checks, which only pass after step 5):
    ```bash
-   dig @192.168.0.214 ad.doubleclick.net +short             # 0.0.0.0 (blocked)
-   dig @192.168.0.214 example.com +short                    # public address (allowed)
-   dig @192.168.0.214 grafana.pttr-dev-lab +short           # 192.168.0.215
-   dig @192.168.0.214 pr-<N>.poke-db.pttr-dev-lab +short    # 192.168.0.215 (open preview)
-   dig @192.168.0.214 nope.pttr-dev-lab                     # NXDOMAIN
-   dig @192.168.0.214 argocd.webwizardssoftware.com +short  # public DNS answer
-   dig @192.168.0.214 example.com +tcp +short               # TCP works
+   dig @192.168.0.214 ad.doubleclick.net +short               # 0.0.0.0 (blocked)
+   dig @192.168.0.214 example.com +short                      # public address (allowed)
+   dig @192.168.0.214 grafana.webwizards-lab +short           # 192.168.0.215
+   dig @192.168.0.214 pr-<N>.poke-db.webwizards-lab +short    # 192.168.0.215 (open preview)
+   dig @192.168.0.214 nope.webwizards-lab                     # NXDOMAIN
+   dig @192.168.0.214 webwizards-lab-2.home.arpa +short       # 192.168.0.49
+   dig @192.168.0.214 argocd.webwizardssoftware.com +short    # public DNS answer
+   dig @192.168.0.214 example.com +tcp +short                 # TCP works
    ```
 4. **Router upstream.** Confirm the router's own DNS forwards to independent upstreams (ISP or public resolvers), never
    to `192.168.0.214`, or the fallback loops back into the cluster.
 5. **DHCP.** Hand out `192.168.0.214` as the first DNS server and the router as the second. Check IPv6 too: if the router
-   advertises its own IPv6 DNS server (RA/RDNSS or DHCPv6), clients can bypass Blocky over IPv6. Then renew client leases.
-6. **Keep the node independent.** Do not point the k3s node's resolver (`/etc/resolv.conf`, systemd-resolved) at
-   Blocky. The node must keep resolving through the router or a public resolver, so image pulls during a rebuild work
-   and CoreDNS never depends on Blocky.
+   advertises its own IPv6 DNS server (RA/RDNSS or DHCPv6), clients can bypass Blocky over IPv6. Then renew client
+   leases and run `scripts/verify-lan-dns.sh` (without `-L`) from a client.
+6. **Keep the nodes independent.** Do not point a k3s node's resolver (`/etc/resolv.conf`, systemd-resolved, netplan
+   nameservers) at Blocky. Nodes must keep resolving through the router or a public resolver, so image pulls during a
+   rebuild work and CoreDNS never depends on Blocky.
+
+#### TP-Link Archer BE3600
+
+Menu names are from the TP-Link web UI (`http://192.168.0.1`, **Advanced** tab) and may differ slightly by firmware;
+the Tether app has the same settings.
+
+| Step | Where | Setting |
+|---|---|---|
+| DHCP pool | Advanced → Network → DHCP Server | The IP address pool excludes `.213`, `.214` and `.215` (MetalLB and the server node). |
+| Reservations | Advanced → Network → DHCP Server → Address Reservation | `webwizards-lab-2` (its `eno1` MAC) → `192.168.0.49`; `webwizards-lab-1` → `192.168.0.213` if it isn't already. |
+| Client DNS | Advanced → Network → DHCP Server | Primary DNS `192.168.0.214`, Secondary DNS `192.168.0.1`. |
+| Router upstream | Advanced → Network → Internet → Advanced settings (DNS) | ISP (automatic) or public resolvers. Never `192.168.0.214`. |
+| IPv6 | Advanced → IPv6 | If enabled, LAN address assignment must not hand out the router as a DNS server (RDNSS/DHCPv6), or disable LAN IPv6. `scripts/verify-lan-dns.sh` fails if a client has an IPv6 resolver. |
+| Port-forward | Advanced → NAT Forwarding → Virtual Servers | 80 and 443 → `192.168.0.215` (the Gateway VIP). |
+
+Save, then reconnect a client (or renew its lease) and run `scripts/verify-lan-dns.sh`.
 
 **Rollback:** set the router as the only DHCP DNS server again and renew client leases. To stop the workload too, set
 `autoSync: false` on the `dns` entry in `bootstrap/values.yaml` or remove the entry.
@@ -547,7 +572,7 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
 
 - The router fallback is unfiltered. Operating systems choose between DNS servers differently, so some queries skip
   Blocky even while it is healthy. That fallback also keeps the LAN resolving names while k3s is down or being rebuilt.
-- `*.pttr-dev-lab` resolves through the fallback only if the router serves that zone itself.
+- `*.webwizards-lab` resolves through the fallback only if the router serves that zone itself.
 
 ---
 
@@ -559,7 +584,7 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
   `RequestRedirect` filter to `https://` with HTTP 301.
 - **Web Wizards Site**: `www.webwizardssoftware.com` goes to `web`, except `/api/contact`, which goes to `contact`. The
   apex `webwizardssoftware.com` redirects (301) to the same path on `www`.
-- **Internal LAN Traffic (`*.pttr-dev-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
+- **Internal LAN Traffic (`*.webwizards-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
   Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
 
 ### Gateway VIP
@@ -573,7 +598,7 @@ node IP would move with it once the cluster has more than one node (#125).
 
 1. Make sure `192.168.0.215` is outside the router's DHCP pool and unused (`ping -c1 192.168.0.215` gets no reply).
 2. Merge. When the `metallb` Application is synced, `kubectl -n envoy-gateway-system get svc` shows
-   `EXTERNAL-IP 192.168.0.215`, and LAN names answer with it (`dig @192.168.0.214 grafana.pttr-dev-lab +short`).
+   `EXTERNAL-IP 192.168.0.215`, and LAN names answer with it (`dig @192.168.0.214 grafana.webwizards-lab +short`).
 3. On the router, change the 80 and 443 port-forwards from `.213` to `.215` (TP-Link: Advanced → NAT Forwarding →
    Virtual Servers).
 4. Verify from the LAN with `scripts/verify-tls.sh -c 192.168.0.215`, and from outside (for example a phone off Wi-Fi)
@@ -598,7 +623,7 @@ node IP would move with it once the cluster has more than one node (#125).
      `preview`.
    - For each matching PR, an ephemeral environment `poke-db-pr-<N>` is created from the `apps/poke-db` chart with
      `values-preview.yaml`, passing `pr-<N>` image tags and a `pr-<N>.` host prefix as values, and exposing
-     traffic under `http://pr-<N>.poke-db.pttr-dev-lab` and `http://pr-<N>.poke-db.webwizardssoftware.com`.
+     traffic under `http://pr-<N>.poke-db.webwizards-lab` and `http://pr-<N>.poke-db.webwizardssoftware.com`.
    - Previews are served over plain HTTP. The gateway certificate covers only `*.webwizardssoftware.com` (one label),
      so `pr-<N>.poke-db.webwizardssoftware.com` has no valid certificate; HTTPS loads only after a certificate warning.
    - Removing the `preview` label or closing the PR automatically destroys the preview environment.

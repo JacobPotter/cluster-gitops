@@ -9,11 +9,11 @@ routes:
     port: 80
   public:
     hosts:
-      - argo.pttr-dev-lab
+      - argo.webwizards-lab
       - argo.webwizardssoftware.com
   lan:
     hosts:
-      - argo.pttr-dev-lab
+      - argo.webwizards-lab
 
 vault:
   role: argocd

@@ -16,7 +16,7 @@ grafana:
         key: slack-webhook-url
   grafana.ini:
     server:
-      root_url: http://grafana.pttr-dev-lab
+      root_url: http://grafana.webwizards-lab
   datasources:
     datasources.yaml:
       apiVersion: 1
@@ -183,7 +183,7 @@ routes:
     port: 80
   lan:
     hosts:
-      - grafana.pttr-dev-lab
+      - grafana.webwizards-lab
 
 vault:
   role: grafana

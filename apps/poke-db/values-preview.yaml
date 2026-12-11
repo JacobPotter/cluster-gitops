@@ -2,7 +2,7 @@
 # The poke-db-previews ApplicationSet (bootstrap/files/poke-db-previews.yaml) also sets,
 # per pull request N:
 #   api.image.tag / frontend.image.tag: pr-N
-#   routes.hostPrefix: "pr-N."   -> pr-N.poke-db.pttr-dev-lab, pr-N.poke-db.webwizardssoftware.com
+#   routes.hostPrefix: "pr-N."   -> pr-N.poke-db.webwizards-lab, pr-N.poke-db.webwizardssoftware.com
 #   assets.prefix: "previews/pr-N/" -> MinIO keys under previews/, expired after 7 days
 # Add preview-only overrides (smaller volumes, fewer replicas, ...) here.
 
