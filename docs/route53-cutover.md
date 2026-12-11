@@ -1,6 +1,6 @@
 # Public DNS: Route53 cutover, registrar transfer and personal domain
 
-`terraform/dns` is an external stack, like `terraform/vault-kms`: local state, AWS credentials, not run by `scripts/apply-terraform.sh` and unaffected by a cluster rebuild. Each step marked ⛔ is a live or paid action; run it only after an explicit go-ahead.
+`terraform/dns` is an external stack, like `terraform/vault-kms`: state in S3 (`docs/terraform-state.md`), AWS credentials, not run by `scripts/apply-terraform.sh` and unaffected by a cluster rebuild. Each step marked ⛔ is a live or paid action; run it only after an explicit go-ahead.
 
 > **AWS account:** Run this DNS stack in the paid account `124393376418` using the `dns-paid` profile. Verify `aws sts get-caller-identity` before any apply; the Vault KMS stack stays in the free-tier account.
 

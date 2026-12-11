@@ -111,6 +111,6 @@ gh api "repos/$REPO/rules/branches/main" --jq '.[].type'
 
 ## Notes
 
-- State is local (`terraform/github/terraform.tfstate`, git-ignored) and holds no secrets. The provider reads the token from `GITHUB_TOKEN` and never writes it to state.
+- State is in the S3 state bucket under `github/terraform.tfstate` (`docs/terraform-state.md`), so `terraform init` also needs the `dns-paid` AWS profile. It holds no secrets. The provider reads the token from `GITHUB_TOKEN` and never writes it to state.
 - The `terraform` CI job validates this stack. Keep `terraform fmt -check -recursive terraform/` clean.
 - Out of scope here: branch protection on `poke-db`, and labels as code (#73).
