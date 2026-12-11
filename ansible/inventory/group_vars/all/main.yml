@@ -2,10 +2,31 @@
 k3s_version: v1.37.3+k3s1
 argocd_version: v3.6.4
 
-k3s_node_ip: "{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}"
+# The user Ansible connects as on every node (group_vars/k3s_cluster).
+admin_user: ww-user
+# Public key users.yml authorizes for admin_user.
+admin_user_ssh_public_key: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/id_ed25519.pub') }}"
 
-# Written to /etc/rancher/k3s/config.yaml. Traefik and ServiceLB are disabled
-# so MetalLB + Envoy Gateway (managed by Argo CD) own ports 80/443.
+# The single k3s server. Agents join it at k3s_server_url, and the kubeconfig
+# points at it until the fixed API address (#128).
+k3s_server_host: "{{ groups['k3s_server'][0] }}"
+k3s_server_ip: "{{ hostvars[k3s_server_host]['node_ip'] }}"
+k3s_server_url: "https://{{ k3s_server_ip }}:6443"
+
+# Recorded for the etcd migration (#130/#131): the node with the most memory and
+# the business-grade board becomes the cluster-init server on the next rebuild
+# after it is a server. Nothing reads this yet.
+k3s_preferred_init_server: webwizards-lab-2
+
+# Networks, used for firewall rules. Pod and Service CIDRs are the k3s defaults.
+lan_cidr: 192.168.0.0/24
+k3s_cluster_cidr: 10.42.0.0/16
+k3s_service_cidr: 10.43.0.0/16
+
+# Server flags, written to /etc/rancher/k3s/config.yaml on k3s_server hosts
+# together with node-name and node-label (tasks/install-k3s.yml). Traefik and
+# ServiceLB are disabled so MetalLB + Envoy Gateway (managed by Argo CD) own
+# ports 80/443.
 # gateway-api-crd is disabled because k3s otherwise installs standard-channel
 # Gateway API CRDs, which block the experimental-channel CRDs that
 # platform/envoy-gateway installs (its safe-upgrades admission policy denies them).
@@ -15,12 +36,15 @@ k3s_config:
     - servicelb
     - gateway-api-crd
   tls-san:
-    - "{{ k3s_node_ip }}"
+    - "{{ k3s_server_ip }}"
   write-kubeconfig-mode: "0600"
 
 # Node directory for the local-path-postgres StorageClass (platform/local-path-postgres).
 # Must match basePath in that chart's values. k3s-uninstall.sh does not clean it.
 postgres_storage_path: /home/k3s-postgres
+
+# systemd-journald cap on every node (#118).
+journald_max_use: 200M
 
 # Local paths (on the machine running Ansible).
 repo_root: "{{ playbook_dir | dirname }}"

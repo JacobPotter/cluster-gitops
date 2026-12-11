@@ -1,0 +1,11 @@
+# Ansible connects to every node as the same admin user, so one sudo password
+# (-K) works everywhere. Fresh hosts get this user from the Ubuntu installer;
+# existing hosts get it from users.yml.
+ansible_user: "{{ admin_user }}"
+
+# node_ip (host_vars) is the address a node keeps. A fresh host may still be
+# on a DHCP address; reach it there for the first run with, for example:
+#   -e '{"node_bootstrap_ips": {"webwizards-lab-2": "192.168.0.109"}}'
+# prepare-node.yml switches the connection to node_ip once the static address
+# is applied.
+ansible_host: "{{ (node_bootstrap_ips | default({}))[inventory_hostname] | default(node_ip) }}"

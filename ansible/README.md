@@ -1,36 +1,59 @@
-# Cluster rebuild (Ansible)
+# Cluster nodes (Ansible)
 
-`rebuild.yml` turns a host into a fresh single-node k3s cluster and hands it to
-Argo CD. Everything after that (MetalLB, Envoy Gateway, Vault, VSO, platform,
-apps) is reconciled from Git by `bootstrap/`.
+Two playbooks manage the k3s nodes. Everything after Argo CD (MetalLB, Envoy Gateway, Vault, VSO, platform, apps) is
+reconciled from Git by `bootstrap/`.
 
-| Play | Runs on | Does |
+| Playbook | Destructive | Use it to |
 |---|---|---|
-| Preflight | this machine | Checks secrets and tools; asks you to type the host name before wiping |
-| Install k3s (`k3s` tag) | `k3s_server` over SSH | **Uninstalls k3s (destroys all cluster data)**, writes `/etc/rancher/k3s/config.yaml`, installs `k3s_version`, fetches the kubeconfig to `~/.kube/cluster-gitops.yaml` |
-| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials` and the TLS Secret, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, initializes Vault (`vault operator init`, keys to `.vault-keys.json`), runs `scripts/apply-terraform.sh` (Terraform: `vault-config`, then `minio-config` once MinIO is up) |
+| `join-agent.yml` | No | Add agents to the running cluster, and keep the existing nodes' host config, firewall, k3s config and labels in sync. Safe to re-run. |
+| `rebuild.yml` | **Yes** (`k3s` tag) | Wipe every node and build a fresh cluster (one server, the rest agents), then bootstrap Argo CD and Vault. |
+| `users.yml` | No | Create the admin user (`ww-user`) on a host that was installed with a different user. One time per host. |
 
-Long-lived AWS resources (KMS key, IAM policy) stay in Terraform: `terraform/vault-kms`.
-Vault's configuration and baseline secrets (`terraform/vault-config`) and MinIO's buckets and service users
-(`terraform/minio-config`) are Terraform too; the playbook applies them.
+## Nodes
 
-## Postgres volumes survive a rebuild
+| Host | Group | IP | Kubernetes node name | Notes |
+|---|---|---|---|---|
+| `webwizards-lab-1` | `k3s_server` | `192.168.0.213` | `potter-dev-lab` | Ollama (GPU) on the host; holds the stateful volumes |
+| `webwizards-lab-2` | `k3s_agent` | `192.168.0.49` (static) | `webwizards-lab-2` | i7 10th gen, 64 GB, NVMe. Preferred cluster-init server once the cluster moves to etcd (#130/#131) |
 
-`k3s-uninstall.sh` removes `/var/lib/rancher/k3s`, which holds the default `local-path` volumes, but it does not touch
-`/home/k3s-postgres` (`postgres_storage_path`), which holds the `local-path-postgres` volumes. After a rebuild, the old
-`pvc-*` directories stay there. Nothing uses them, because new volumes get new names, but they keep taking up disk.
+- `inventory/hosts.yml` defines the groups: `k3s_server` (exactly one, SQLite), `k3s_agent`, and `k3s_cluster` (both).
+- `inventory/host_vars/<host>/main.yml` holds each node's settings:
+  - `node_ip` and `node_hostname`
+  - optional `node_static_network` (netplan) and `root_lv` (grow the root LV)
+  - `k3s_node_labels` (placement, see `docs/node-placement.md`)
+  - `k3s_node_name`, only when it differs from the host name
+- `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), and the networks.
 
-The playbook creates the directory and does not delete anything in it, because those directories may be the only copy
-of the old data. Once you know you don't need them, remove them on the node:
+**Node name vs host name.** `webwizards-lab-1` was called `potter-dev-lab`. Every existing local-path PV is bound to
+`kubernetes.io/hostname=potter-dev-lab`, so the host keeps `k3s_node_name: potter-dev-lab` while its OS hostname is
+`webwizards-lab-1`. `install-k3s.yml` refuses any change to a running node's name, and `prepare-node.yml` refuses to
+change a hostname until `node-name` is pinned in the k3s config. A full rebuild ignores the override and registers
+every node under its host name. After a rebuild, delete `k3s_node_name` from the host vars, or `join-agent.yml` fails.
 
-```bash
-sudo sh -c 'ls -la /home/k3s-postgres && rm -rf /home/k3s-postgres/pvc-*'
-```
+## What runs on every node
+
+Shared task files in `tasks/`, used by both playbooks:
+
+- **`prepare-node.yml`**: hostname and `/etc/hosts`; static netplan config when `node_static_network` is set (the old
+  files move to `/root/*.disabled`, and Ansible reconnects on `node_ip`); root LV growth; `overlay`/`br_netfilter` and
+  forwarding sysctls; journald capped at `journald_max_use` (#118); `postgres_storage_path`; an NTP sync check.
+- **`firewall.yml`**: only **adds** ufw allow rules, and never enables, disables, resets or changes default policies:
+  - SSH from the LAN
+  - everything from the other k3s nodes (API, kubelet, flannel VXLAN, MetalLB memberlist, node-exporter, etcd later)
+  - pod and Service CIDRs, plus routed traffic to and from pods, so MetalLB VIP traffic crosses FORWARD
+  - 6443/tcp from the LAN on servers
+- **`install-k3s.yml`**: writes `/etc/rancher/k3s/config.yaml`:
+  - server: `k3s_config`
+  - agent: `server`, the join token read from the server, `node-ip`
+  - both: `node-name` and `node-label`
+
+  It then installs `k3s_version` if k3s is missing, restarts k3s if the config changed, waits for the node to be Ready, and applies the labels.
 
 ## Prerequisites (this machine)
 
 - `ansible-core` (`uv tool install ansible-core` or `brew install ansible`), `kubectl`, `jq`, `curl`, Terraform 1.11+ (`brew install hashicorp/tap/terraform`)
-- SSH access to the node as `jlp5353` with your default key; sudo on the node
+- Collections: `ansible-galaxy collection install -r requirements.yml`
+- SSH to every node as `ww-user` with your default key (`~/.ssh/id_ed25519`), and the same sudo password on every node (`-K`)
 - The KMS key exists (`terraform -chdir=terraform/vault-kms apply`, one time)
 
 ## Secrets
@@ -38,13 +61,58 @@ sudo sh -c 'ls -la /home/k3s-postgres && rm -rf /home/k3s-postgres/pvc-*'
 ```bash
 cd ansible/inventory/group_vars/all
 cp secrets.example.yml secrets.yml     # git-ignored
-$EDITOR secrets.yml                    # KMS access key + TLS cert/key required, seed values optional
+$EDITOR secrets.yml                    # KMS access key required; admin user hash for users.yml; seed values optional
 ansible-vault encrypt secrets.yml
 ```
 
-Keep the vault password (and a copy of `secrets.yml`) in your password manager.
+Keep the vault password (and a copy of `secrets.yml`) in your password manager. Every playbook needs `--ask-vault-pass`,
+because the inventory loads `secrets.yml`.
 
-## Run
+## Add a fresh server as an agent
+
+1. Install Ubuntu Server with the user `ww-user` (same password as the other nodes) and OpenSSH, with your key.
+   Install it on NVMe, and don't let `/` stay small: set `root_lv` if the installer leaves the volume group mostly free.
+2. Reserve its IP on the router (README, router runbook), and add a Blocky record in `platform/dns/values.yaml`.
+3. Add the host to `k3s_agent` in `inventory/hosts.yml`, and create `inventory/host_vars/<host>/main.yml` with `node_ip`,
+   `node_hostname` and `node_static_network`.
+4. Review, then join. On the first run, pass the address it has now (for example from DHCP):
+   ```bash
+   cd ansible
+   ansible-playbook join-agent.yml -K --ask-vault-pass --check --diff \
+     -e '{"node_bootstrap_ips": {"<host>": "<current-ip>"}}'
+   ansible-playbook join-agent.yml -K --ask-vault-pass \
+     -e '{"node_bootstrap_ips": {"<host>": "<current-ip>"}}'
+   ```
+   `--check` stops short of the netplan change and the install, so it can't show the later steps' diffs.
+5. Check `kubectl get nodes -o wide --show-labels`, and run `scripts/verify-lan-dns.sh`.
+
+`join-agent.yml` also updates the server first. When the server's k3s config changes (for example new labels), k3s
+restarts once: the API is unavailable for a few seconds, and workloads keep running.
+
+## Bring an existing host under the shared admin user
+
+A host installed with another user (`webwizards-lab-1` was installed with `jlp5353`) gets `ww-user` once. Store its
+password hash in `secrets.yml` (`admin_user_password_hash`). To match the existing password, copy the hash from a node
+that already has it: `ssh ww-user@192.168.0.49 sudo getent shadow ww-user | cut -d: -f2`.
+
+```bash
+ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
+```
+
+The old user is left untouched.
+
+## Full rebuild
+
+`rebuild.yml` runs these plays:
+
+| Play | Runs on | Does |
+|---|---|---|
+| Preflight | this machine | Checks secrets, tools and that there's one server. Lists every node and asks you to type the server's host name before wiping. |
+| Uninstall k3s (`k3s` tag) | `k3s_cluster` | **Uninstalls k3s on every node (agents first). This destroys all cluster data and local-path volumes.** |
+| Prepare nodes (`k3s`) | `k3s_cluster` | Stops the legacy host nginx, then runs `prepare-node.yml` and `firewall.yml` |
+| Install the k3s server (`k3s`) | `k3s_server` | Installs the server and fetches the kubeconfig to `~/.kube/cluster-gitops.yaml` |
+| Join the k3s agents (`k3s`) | `k3s_agent` | Installs each agent against the new server |
+| Bootstrap (`cluster` tag) | this machine | Installs Argo CD, creates `vault-kms-credentials`, applies and syncs `bootstrap/root-app.yaml`, syncs `vault`, initializes Vault (`vault operator init`, keys to `.vault-keys.json`), runs `scripts/apply-terraform.sh` (Terraform: `vault-config`, then `minio-config` once MinIO is up) |
 
 ```bash
 cd ansible
@@ -59,5 +127,30 @@ Afterwards:
 2. Move the root token and recovery key from `.vault-keys.json` (repo root, git-ignored) into your password manager.
    Re-running the `cluster` tag needs that file (or `VAULT_TOKEN`) to configure an already-initialized Vault.
 3. If any seed values were left empty, replace the placeholder secrets in Vault (see the README's secret runbook).
+4. Delete any `k3s_node_name` override from `inventory/host_vars` (see "Node name vs host name").
 
-Versions (`k3s_version`, `argocd_version`) and k3s flags live in `inventory/group_vars/all/main.yml`.
+Long-lived AWS resources (KMS key, IAM policy) stay in Terraform: `terraform/vault-kms`.
+Vault's configuration and baseline secrets (`terraform/vault-config`) and MinIO's buckets and service users
+(`terraform/minio-config`) are Terraform too; the playbook applies them.
+
+### Postgres volumes survive a rebuild
+
+`k3s-uninstall.sh` removes `/var/lib/rancher/k3s`, which holds the default `local-path` volumes, but it does not touch
+`/home/k3s-postgres` (`postgres_storage_path`), which holds the `local-path-postgres` volumes. After a rebuild, the old
+`pvc-*` directories stay there. Nothing uses them, because new volumes get new names, but they keep taking up disk.
+
+The playbook creates the directory and does not delete anything in it, because those directories may be the only copy
+of the old data. Once you know you don't need them, remove them on the node:
+
+```bash
+sudo sh -c 'ls -la /home/k3s-postgres && rm -rf /home/k3s-postgres/pvc-*'
+```
+
+## Validate
+
+```bash
+cd ansible
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook rebuild.yml --syntax-check && ansible-playbook join-agent.yml --syntax-check && ansible-playbook users.yml --syntax-check
+ansible-lint rebuild.yml join-agent.yml users.yml
+```

@@ -1,0 +1,88 @@
+# Joins the k3s_agent hosts to the running cluster. NON-DESTRUCTIVE: there is
+# no uninstall path, and re-running it on joined agents changes nothing.
+#
+# It also brings the server up to date first: writes its k3s config (pinned
+# node-name, placement labels; k3s restarts once if that changed, a short API
+# outage while workloads keep running), sets its hostname and adds the
+# firewall rules the new nodes need.
+#
+#   ansible-playbook join-agent.yml -K --check --diff    # review first
+#   ansible-playbook join-agent.yml -K
+#   # fresh host still on a DHCP address, first run:
+#   ansible-playbook join-agent.yml -K -e '{"node_bootstrap_ips": {"webwizards-lab-2": "192.168.0.109"}}'
+#
+# See ansible/README.md.
+
+- name: Preflight
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check there is exactly one server
+      ansible.builtin.assert:
+        that: groups['k3s_server'] | length == 1
+        fail_msg: "This playbook supports one k3s server (SQLite); embedded etcd is #130/#131."
+        quiet: true
+
+    - name: Check for a k3s server install on an agent
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s-uninstall.sh
+      register: join_server_install
+      when: inventory_hostname in groups['k3s_agent']
+
+    - name: Refuse to turn a server into an agent
+      ansible.builtin.assert:
+        that: not join_server_install.stat.exists
+        fail_msg: >-
+          {{ inventory_hostname }} has a k3s server install. This playbook never
+          uninstalls; remove it by hand or use rebuild.yml.
+        quiet: true
+      when: inventory_hostname in groups['k3s_agent']
+
+- name: Update the server
+  hosts: k3s_server
+  become: true
+  tasks:
+    # Pins node-name before prepare-node changes the hostname.
+    - name: Configure k3s
+      ansible.builtin.include_tasks: tasks/install-k3s.yml
+      vars:
+        k3s_role: server
+
+    - name: Prepare the host
+      ansible.builtin.include_tasks: tasks/prepare-node.yml
+
+    - name: Configure the firewall
+      ansible.builtin.include_tasks: tasks/firewall.yml
+
+- name: Join the agents
+  hosts: k3s_agent
+  become: true
+  tasks:
+    - name: Prepare the host
+      ansible.builtin.include_tasks: tasks/prepare-node.yml
+
+    - name: Configure the firewall
+      ansible.builtin.include_tasks: tasks/firewall.yml
+
+    - name: Install k3s
+      ansible.builtin.include_tasks: tasks/install-k3s.yml
+      vars:
+        k3s_role: agent
+
+- name: Show the nodes
+  hosts: control
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  tasks:
+    - name: List nodes
+      ansible.builtin.command: kubectl get nodes -o wide --show-labels
+      register: join_nodes
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Nodes
+      ansible.builtin.debug:
+        var: join_nodes.stdout_lines

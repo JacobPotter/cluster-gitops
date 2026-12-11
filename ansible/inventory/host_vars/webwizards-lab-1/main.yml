@@ -1,0 +1,16 @@
+# k3s server. Intel (older), SATA SSD root, GTX 1070 running Ollama on the host.
+node_ip: 192.168.0.213
+node_hostname: webwizards-lab-1
+
+# The OS hostname was potter-dev-lab. The Kubernetes node keeps that name,
+# because every local-path PV has node affinity on
+# kubernetes.io/hostname=potter-dev-lab. Changing it on the live cluster would
+# orphan those volumes, and install-k3s.yml refuses to.
+# rebuild.yml ignores this override and registers the node as webwizards-lab-1.
+# After a rebuild, delete this line. join-agent.yml fails until you do.
+k3s_node_name: potter-dev-lab
+
+# Placement labels (docs/node-placement.md).
+k3s_node_labels:
+  webwizardssoftware.com/ollama: "true"
+  webwizardssoftware.com/stateful: "true"
