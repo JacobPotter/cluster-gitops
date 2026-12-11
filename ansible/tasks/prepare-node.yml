@@ -84,13 +84,16 @@
       changed_when: true
 
     # The address may change under this connection, so apply in the background
-    # and reconnect to node_ip.
+    # and reconnect to node_ip. Skipped explicitly in check mode: async tasks
+    # report changed there, and nothing must touch the network in a dry run.
     - name: Apply the netplan config
       ansible.builtin.shell: netplan generate && sleep 2 && netplan apply
       async: 60
       poll: 0
       changed_when: true
-      when: prepare_netplan is changed or prepare_netplan_files.matched > 0
+      when:
+        - not ansible_check_mode
+        - prepare_netplan is changed or prepare_netplan_files.matched > 0
 
     - name: Reconnect on the static address
       when: not ansible_check_mode
