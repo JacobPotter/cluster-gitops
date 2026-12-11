@@ -4,6 +4,9 @@ description: Grafana Loki (monolithic, filesystem storage) for cluster, node and
 type: application
 version: 0.1.0
 dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common
   - name: loki
     version: 21.6.2
     repository: https://grafana-community.github.io/helm-charts
