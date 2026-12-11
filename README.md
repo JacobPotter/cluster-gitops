@@ -481,7 +481,7 @@ graph LR
   K8sGW -->|reads| Routes[HTTPRoutes + Gateway]
   Blocky -->|other names, DNS-over-TLS| Upstream[Cloudflare / Quad9]
   RouterDNS --> Upstream
-  Client -->|80/443 on 192.168.0.213| Envoy[Envoy Gateway]
+  Client -->|80/443 on 192.168.0.215| Envoy[Envoy Gateway]
 ```
 
 - **Blocky** listens on UDP and TCP 53 at `192.168.0.214`, the only address in the MetalLB `dns` pool
@@ -491,7 +491,7 @@ graph LR
 - **Filtering**: names on the `ads` denylists resolve to `0.0.0.0`; allowlist entries override them. Everything else goes
   to the DNS-over-TLS upstreams, never to CoreDNS or the router. Blocky serves queries while the lists download.
 - **`*.pttr-dev-lab`**: Blocky forwards the zone to `k8s-gateway` (ClusterIP), which answers with the Gateway address
-  (`192.168.0.213`) for any HTTPRoute hostname, including PR previews, and NXDOMAIN for unknown names. It answers A
+  (`192.168.0.215`) for any HTTPRoute hostname, including PR previews, and NXDOMAIN for unknown names. It answers A
   records only. `*.webwizardssoftware.com` still resolves through public DNS.
 - **k8s_gateway** (`ghcr.io/k8s-gateway/k8s_gateway`) is templated locally rather than through the upstream chart, so
   its ClusterRole is limited to `get` on the `gatewayclasses`/`httproutes` CRDs and `list`/`watch` on Gateways and
@@ -526,8 +526,8 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
    ```bash
    dig @192.168.0.214 ad.doubleclick.net +short             # 0.0.0.0 (blocked)
    dig @192.168.0.214 example.com +short                    # public address (allowed)
-   dig @192.168.0.214 grafana.pttr-dev-lab +short           # 192.168.0.213
-   dig @192.168.0.214 pr-<N>.poke-db.pttr-dev-lab +short    # 192.168.0.213 (open preview)
+   dig @192.168.0.214 grafana.pttr-dev-lab +short           # 192.168.0.215
+   dig @192.168.0.214 pr-<N>.poke-db.pttr-dev-lab +short    # 192.168.0.215 (open preview)
    dig @192.168.0.214 nope.pttr-dev-lab                     # NXDOMAIN
    dig @192.168.0.214 argocd.webwizardssoftware.com +short  # public DNS answer
    dig @192.168.0.214 example.com +tcp +short               # TCP works
@@ -561,6 +561,25 @@ The Grafana dashboard's blocking-control links target `http://localhost:4000` an
   apex `webwizardssoftware.com` redirects (301) to the same path on `www`.
 - **Internal LAN Traffic (`*.pttr-dev-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
   Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
+
+### Gateway VIP
+
+Envoy Gateway's LoadBalancer Service gets `192.168.0.215`, the only address in the MetalLB `lan` pool
+(`platform/metallb/values.yaml`). The router forwards public 80/443 to it. It is a dedicated address, not a node IP: the
+Service uses `externalTrafficPolicy: Local`, so MetalLB announces the VIP from whichever node runs Envoy, and a shared
+node IP would move with it once the cluster has more than one node (#125).
+
+**Cutover from the node IP (`192.168.0.213`), one time.** Expect a short ingress outage.
+
+1. Make sure `192.168.0.215` is outside the router's DHCP pool and unused (`ping -c1 192.168.0.215` gets no reply).
+2. Merge. When the `metallb` Application is synced, `kubectl -n envoy-gateway-system get svc` shows
+   `EXTERNAL-IP 192.168.0.215`, and LAN names answer with it (`dig @192.168.0.214 grafana.pttr-dev-lab +short`).
+3. On the router, change the 80 and 443 port-forwards from `.213` to `.215` (TP-Link: Advanced → NAT Forwarding →
+   Virtual Servers).
+4. Verify from the LAN with `scripts/verify-tls.sh -c 192.168.0.215`, and from outside (for example a phone off Wi-Fi)
+   that the public hosts load.
+
+**Rollback:** revert the commit, and point the port-forwards back to `.213`.
 
 ---
 
