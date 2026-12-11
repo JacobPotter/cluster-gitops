@@ -12,7 +12,7 @@ Bucket `webwizards-tfstate-124393376418` in account `124393376418`, region `us-e
 |---|---|---|---|
 | `state-backend` | `state-backend/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE=dns-paid` |
 | `github` | `github/terraform.tfstate` | profile `dns-paid` | `GITHUB_TOKEN` (e.g. `$(gh auth token)`) |
-| `vault-kms` | `vault-kms/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE` = the **free-tier** profile you have always used for this stack (the provider sets no profile and has no account guard) |
+| `vault-kms` | `vault-kms/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE=terraform-process`, which reaches the **free-tier** account through `aws configure export-credentials --profile default` (the provider sets no profile and has no account guard; see [AWS credentials](#aws-credentials)) |
 | `vault-config` | `vault-config/terraform.tfstate` | profile `dns-paid` | `VAULT_ADDR`, `VAULT_TOKEN` (Vault port-forward). All `TF_VAR_*` seeds are optional |
 | `minio-config` | `minio-config/terraform.tfstate` | profile `dns-paid` | `VAULT_ADDR`, `VAULT_TOKEN`, plus a MinIO port-forward on `127.0.0.1:19000` (`TF_VAR_minio_server` overrides it) |
 | `dns` | `dns/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE=dns-paid`, `TF_VAR_home_ip` (required) |
@@ -85,9 +85,17 @@ To restore from a file instead (for example a local backup), run `terraform stat
 - No one else runs Terraform during the migration. **Don't apply PR #150 (DMARC/IONOS cleanup) while migrating `dns`** (see [PR #150](#pr-150-and-other-open-terraform-changes)).
 - Before migrating each stack, save an offline copy of its local state outside the repository, readable only by you, for example `install -m 600 terraform/dns/terraform.tfstate ~/tfstate-backup/dns.tfstate` (after `mkdir -m 700 -p ~/tfstate-backup`). Terraform does not delete the local file during migration, but you delete it at the end of each step. Keep the backups until everything has run cleanly from S3 for a while, then delete them.
 
-Order, lowest risk first: `state-backend` (new and tiny), `github` (one ruleset, easy to re-import), `vault-kms` (key, alias and one policy; the key has `prevent_destroy`), `vault-config`, `minio-config`, and `dns` last (most resources, public DNS, IAM). The AWS provider is known to accept the `dns-paid` login session (the `dns` stack uses it). The S3 backend, which is built into Terraform, first uses it in step 2, where a failure costs nothing.
+Order, lowest risk first: `state-backend` (new and tiny), `github` (one ruleset, easy to re-import), `vault-kms` (key, alias and one policy; the key has `prevent_destroy`), `vault-config`, `minio-config`, and `dns` last (most resources, public DNS, IAM). The S3 backend, which is built into Terraform, first uses the `dns-paid` profile in step 2, where a failure costs nothing.
 
 **The rule for every stack:** after `terraform init -migrate-state`, `terraform plan` must show `No changes.`. Only then delete the local `terraform.tfstate*`. If it shows anything else, don't apply. Go back to local state ([If a migration is interrupted](#if-a-migration-is-interrupted)) and find out why.
+
+#### AWS credentials
+
+The AWS provider these stacks use (5.100.0) **cannot read `aws login` sessions**: a profile that only has a login session fails with `No valid credential sources found`. Found during the migration on 2026-12-10:
+
+- `dns-paid` works for both the S3 backend and the `dns` provider because it also has keys in `~/.aws/credentials`.
+- The free-tier profiles (`default`, `dev`) only have login sessions, so `vault-kms` uses the `terraform-process` profile instead. It is a `credential_process` wrapper around `aws configure export-credentials --profile default --format process`, which the provider can read.
+- If `terraform-process` fails with `No valid credential sources found` or an expired session, refresh the session it wraps with `aws login --profile default`.
 
 ### 0. Baseline, before you pull `main`
 
@@ -152,11 +160,11 @@ rm terraform.tfstate terraform.tfstate.backup
 
 #### 3b. vault-kms
 
-The provider uses the free-tier account from `AWS_PROFILE`, and the backend uses `dns-paid` from its own block. Set `AWS_PROFILE` to the free-tier profile you have always used for this stack, and check the account before planning. It must **not** be `124393376418`.
+The provider uses the free-tier account from `AWS_PROFILE`, and the backend uses `dns-paid` from its own block. Use the `terraform-process` profile ([AWS credentials](#aws-credentials)), and check the account before planning. It must **not** be `124393376418`.
 
 ```bash
 cd ~/GolandProjects/cluster-gitops/terraform/vault-kms
-export AWS_PROFILE=<free-tier profile used for vault-kms>
+export AWS_PROFILE=terraform-process   # if it fails: aws login --profile default
 aws sts get-caller-identity --query Account --output text   # the free-tier account
 install -m 600 terraform.tfstate ~/tfstate-backup/vault-kms.tfstate
 terraform init -migrate-state   # yes
