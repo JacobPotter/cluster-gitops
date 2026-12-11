@@ -1,4 +1,9 @@
 gatewayClassName: eg
 
+# EnvoyProxy referenced by the GatewayClass (templates/envoyproxy.yaml).
+envoyProxy:
+  name: proxy-telemetry
+  tracingSamplingRate: 100
+
 # Values for the upstream gateway-helm chart.
 gateway-helm: {}

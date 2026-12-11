@@ -20,6 +20,16 @@ vault:
           tls_disable = 1
           address = "[::]:8200"
           cluster_address = "[::]:8201"
+          # /v1/sys/metrics for Prometheus (job "vault"); it exposes metrics
+          # only, no secrets.
+          telemetry {
+            unauthenticated_metrics_access = true
+          }
+        }
+
+        telemetry {
+          prometheus_retention_time = "30s"
+          disable_hostname = true
         }
 
         storage "file" {

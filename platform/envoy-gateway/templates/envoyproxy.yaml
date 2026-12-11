@@ -1,0 +1,58 @@
+{{- /*
+Telemetry for the Envoy proxies (docs/observability.md):
+- access log: Envoy Gateway's default JSON fields on stdout, plus trace_id, so
+  Alloy ships it to Loki and Grafana links each line to its trace;
+- tracing: OpenTelemetry to the Alloy gateway, which forwards to Tempo. Envoy
+  starts the trace and propagates traceparent to the apps.
+Proxy metrics are already scraped (prometheus.io annotations on :19001).
+*/ -}}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: {{ .Values.envoyProxy.name }}
+spec:
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            json:
+              start_time: "%START_TIME%"
+              method: "%REQ(:METHOD)%"
+              x-envoy-origin-path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+              protocol: "%PROTOCOL%"
+              response_code: "%RESPONSE_CODE%"
+              response_flags: "%RESPONSE_FLAGS%"
+              response_code_details: "%RESPONSE_CODE_DETAILS%"
+              bytes_received: "%BYTES_RECEIVED%"
+              bytes_sent: "%BYTES_SENT%"
+              duration: "%DURATION%"
+              x-envoy-upstream-service-time: "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%"
+              x-forwarded-for: "%REQ(X-FORWARDED-FOR)%"
+              user-agent: "%REQ(USER-AGENT)%"
+              x-request-id: "%REQ(X-REQUEST-ID)%"
+              ":authority": "%REQ(:AUTHORITY)%"
+              upstream_host: "%UPSTREAM_HOST%"
+              upstream_cluster: "%UPSTREAM_CLUSTER%"
+              downstream_remote_address: "%DOWNSTREAM_REMOTE_ADDRESS%"
+              route_name: "%ROUTE_NAME%"
+              trace_id: "%TRACE_ID%"
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
+    tracing:
+      # Percent of requests. Low traffic, so everything for now.
+      samplingRate: {{ .Values.envoyProxy.tracingSamplingRate }}
+      provider:
+        type: OpenTelemetry
+        backendRefs:
+          - name: alloy-gateway
+            namespace: monitoring
+            port: 4317
+      customTags:
+        k8s.pod.name:
+          type: Environment
+          environment:
+            name: ENVOY_POD_NAME
+            defaultValue: "-"
