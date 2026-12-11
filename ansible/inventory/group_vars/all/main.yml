@@ -46,6 +46,12 @@ postgres_storage_path: /home/k3s-postgres
 # systemd-journald cap on every node (#118).
 journald_max_use: 200M
 
+# /etc/hosts lines naming any of these (as a name or a suffix) are removed from
+# every node. pttr-dev-lab is the LAN zone before the rename to webwizards-lab;
+# the server still mapped it to 127.0.0.1 from the kind era.
+etc_hosts_stale_names:
+  - pttr-dev-lab
+
 # Local paths (on the machine running Ansible).
 repo_root: "{{ playbook_dir | dirname }}"
 kubeconfig_path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/cluster-gitops.yaml"

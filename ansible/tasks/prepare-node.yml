@@ -36,6 +36,15 @@
     line: "127.0.1.1 {{ node_hostname }}"
   when: node_hostname is defined
 
+# Names that used to point at the node itself (etc_hosts_stale_names). Left in
+# /etc/hosts, they shadow DNS for lookups made on the node.
+- name: Remove stale /etc/hosts entries
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^\s*[0-9a-fA-F.:]+\s+(\S+\s+)*\S*{{ item | regex_escape }}(\s|$)'
+    state: absent
+  loop: "{{ etc_hosts_stale_names }}"
+
 - name: Configure a static address
   when: node_static_network is defined
   block:
