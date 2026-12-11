@@ -11,8 +11,10 @@ tempo:
     # 7 days of traces.
     retention: 168h
     # Everything is sent as OTLP through Alloy. The chart's default Jaeger
-    # receivers stay enabled (Helm merges this map), but nothing sends to them
-    # and the Service is cluster-internal.
+    # receivers stay open: its port templates read
+    # tempo.receivers.jaeger.protocols directly, and Helm merges this map into
+    # the default, so they can't be removed here. Nothing sends to them, and the
+    # Service is cluster-internal (no route).
     receivers:
       otlp:
         protocols:
@@ -29,9 +31,11 @@ tempo:
           path: /var/tempo/wal
     metricsGenerator:
       enabled: true
-      remoteWriteUrl: http://prometheus-server.monitoring.svc.cluster.local/api/v1/write
       storage:
         path: /var/tempo/generator
+        remote_write:
+          - url: http://prometheus-server.monitoring.svc.cluster.local/api/v1/write
+            send_exemplars: true
       processor:
         service_graphs:
           dimensions:
