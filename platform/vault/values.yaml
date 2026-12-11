@@ -6,6 +6,11 @@ vault:
     dataStorage:
       enabled: true
       size: 10Gi
+    # local-path volumes are node-bound: keep the pod (and a new PVC after a
+    # rebuild) on a stateful node. See docs/node-placement.md. The
+    # chart's default server.affinity (anti-affinity on hostname) is kept.
+    nodeSelector:
+      webwizardssoftware.com/stateful: "true"
     standalone:
       enabled: true
       config: |

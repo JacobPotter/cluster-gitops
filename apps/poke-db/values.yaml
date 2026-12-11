@@ -51,6 +51,11 @@ postgres:
   # Per instance; each instance gets its own PVC. The class does not enforce this,
   # so the real limit is free space on /home, which the kubelet does not watch.
   storageSize: 2Gi
+  # Rendered as spec.affinity.nodeSelector. Every instance stays on a stateful
+  # node, so with one such node the replica does not survive losing it (#132).
+  # See docs/node-placement.md.
+  nodeSelector:
+    webwizardssoftware.com/stateful: "true"
   # Needed until the node's AppArmor problem is fixed. Under the default profile,
   # postgres-1 dies in startup with "FATAL could not signal for checkpoint:
   # Permission denied", and the kernel logs apparmor="DENIED" operation="signal"
@@ -99,6 +104,11 @@ redis:
   storageSize: 2Gi
   # Upper bound on cached data; least recently used keys are evicted first.
   maxMemory: 256mb
+  # Keep the volume's node: local-path volumes are node-bound, so the pod (and a
+  # new PVC after a rebuild) must land on a node labelled for stateful workloads.
+  # See docs/node-placement.md.
+  nodeSelector:
+    webwizardssoftware.com/stateful: "true"
 
 # Static assets in the shared MinIO bucket poke-assets (terraform/minio-config).
 assets:

@@ -4,6 +4,12 @@ image:
 
 storageSize: 10Gi
 
+# Keep the volume's node: local-path volumes are node-bound, so the pod (and a
+# new PVC after a rebuild) must land on a node labelled for stateful workloads.
+# See docs/node-placement.md.
+nodeSelector:
+  webwizardssoftware.com/stateful: "true"
+
 vault:
   role: minio
   serviceAccount: minio-sa   # created by templates/serviceaccount.yaml; bound by the Vault `minio` role

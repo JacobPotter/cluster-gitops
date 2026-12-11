@@ -9,6 +9,10 @@ grafana:
   persistence:
     enabled: true
     size: 5Gi
+  # local-path volumes are node-bound: keep the pod (and a new PVC after a
+  # rebuild) on a stateful node. See docs/node-placement.md.
+  nodeSelector:
+    webwizardssoftware.com/stateful: "true"
   envValueFrom:
     SLACK_WEBHOOK_URL:
       secretKeyRef:

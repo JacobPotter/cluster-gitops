@@ -14,6 +14,10 @@ image:
   {{- toYaml .Values.redis.image | nindent 2 }}
 strategy:
   type: Recreate
+{{- with .Values.redis.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
 args:
   - --appendonly
   - "yes"

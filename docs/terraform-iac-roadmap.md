@@ -12,7 +12,7 @@ The primary objectives of this IaC integration are:
 - **Automated S3 Object Storage Pipelines**: Declaratively provision MinIO buckets (e.g., `poke-assets`, backup targets) and IAM access policies, writing generated application credentials directly into Vault for consumption by the Vault Secrets Operator (VSO).
 - **External Route53 DNS & Ingress TLS Automation**: Declaratively manage public DNS records in AWS Route53 (`terraform/dns`) and scoped cert-manager ACME DNS-01 credentials for `*.webwizardssoftware.com` and the personal domain.
 - **Declarative GitHub CI/CD Plumbing**: Manage repository secrets, dispatch tokens, and Argo CD notification webhook subscriptions across `JacobPotter/poke-db` and `JacobPotter/cluster-gitops`.
-- **Modular Cloud Portability for Future AWS Expansion**: Architect swappable compute and storage modules so the platform can seamlessly deploy to baremetal (`potter-dev-lab`) or AWS (EKS, S3, Route53, KMS) without altering Layer 2 GitOps manifests.
+- **Modular Cloud Portability for Future AWS Expansion**: Architect swappable compute and storage modules so the platform can seamlessly deploy to baremetal (`webwizards-lab-1`) or AWS (EKS, S3, Route53, KMS) without altering Layer 2 GitOps manifests.
 
 ---
 
@@ -20,7 +20,7 @@ The primary objectives of this IaC integration are:
 
 The platform is designed to operate seamlessly across two distinct compute profiles: the primary local **Baremetal Profile** and a future-ready **AWS Cloud Target Profile**.
 
-| Infrastructure Dimension | Current Baremetal Profile (`potter-dev-lab`) | Future AWS Cloud Target Profile |
+| Infrastructure Dimension | Current Baremetal Profile (`webwizards-lab-1`) | Future AWS Cloud Target Profile |
 | :--- | :--- | :--- |
 | **Compute & Control Plane** | Dedicated baremetal host (`Intel Core i7-8700K`, 6C/12T, 32GB RAM, GTX 1070 GPU) running k3s / Talos Linux | AWS Managed EKS Control Plane + Auto-Scaling Node Groups (`m6i.xlarge` / `g4dn.xlarge` for GPU inference) |
 | **Networking & Ingress** | MetalLB Layer 2 VIP (`platform/metallb`) + Envoy Gateway (`platform/envoy-gateway`, `platform/gateway`) handling `:80` / `:443` | AWS VPC (Public/Private Subnets across 3 AZs, NAT Gateways) + AWS Network Load Balancer (NLB) |
@@ -180,7 +180,7 @@ graph TD
 ```mermaid
 graph TD
   TF[Terraform: terraform/vault-kms] -->|KMS key & IAM policy, long-lived| AWS[(AWS KMS)]
-  ANS[Ansible: ansible/rebuild.yml] -->|SSH: uninstall/install k3s| K8sNode[k3s node potter-dev-lab]
+  ANS[Ansible: ansible/rebuild.yml] -->|SSH: uninstall/install k3s| K8sNode[k3s nodes webwizards-lab-1, webwizards-lab-2]
   ANS -->|kubectl: install| ArgoCD[Argo CD]
   ANS -->|kubectl: create| Secrets[vault-kms-credentials & TLS Secret]
   ANS -->|Applies & syncs| RootApp[bootstrap/root-app.yaml]

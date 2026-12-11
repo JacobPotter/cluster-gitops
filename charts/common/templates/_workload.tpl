@@ -7,6 +7,8 @@ Component values:
   strategy:         raw Deployment strategy
   podAnnotations:   raw map added to the pod template metadata
   serviceAccountName, terminationGracePeriodSeconds
+  nodeSelector:     map of node labels the pod must match (placement; see docs/node-placement.md)
+  affinity, tolerations: raw pod scheduling fields
   automountServiceAccountToken: bool (omitted -> Kubernetes default)
   imagePullSecrets: list of Secret names (dockerconfigjson) for private registries
   podSecurityContext, securityContext, resources: raw
@@ -69,6 +71,18 @@ spec:
       {{- end }}
       {{- with $s.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ . }}
+      {{- end }}
+      {{- with $s.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with $s.initContainers }}
       initContainers:
