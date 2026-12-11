@@ -1,0 +1,148 @@
+{{- /*
+nginx answers every request for a site's hosts with that site's page and HTTP
+503 + Retry-After. Unknown hosts (including the kubelet probes, which use the
+pod IP) hit the default server: /healthz returns 200, everything else 404.
+*/ -}}
+{{- define "maintenance.nginxConf" -}}
+server {
+    listen 8080 default_server;
+    server_name _;
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+    location / {
+        return 404;
+    }
+}
+{{- range .Values.sites }}
+
+server {
+    listen 8080;
+    server_name {{ join " " .hosts }};
+    root /usr/share/nginx/sites/{{ .name }};
+    error_page 503 /index.html;
+    location = /index.html {
+        internal;
+        add_header Retry-After {{ $.Values.retryAfter }} always;
+        add_header Cache-Control "no-store" always;
+    }
+    location / {
+        return 503;
+    }
+}
+{{- end }}
+{{- end -}}
+
+{{- define "maintenance.page" -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ .title }}</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f7f7f5; --fg: #1d1d1f; --muted: #5f6368; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111214; --fg: #ececec; --muted: #a0a4a8; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 0 16px; }
+  main { max-width: 32rem; text-align: center; }
+  h1 { font-size: 1.75rem; font-weight: 600; margin: 0 0 .5rem; }
+  p { color: var(--muted); margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ .title }}</h1>
+  <p>{{ .message }}</p>
+</main>
+</body>
+</html>
+{{- end -}}
+
+{{- define "maintenance.spec" -}}
+image:
+  {{- toYaml .Values.image | nindent 2 }}
+automountServiceAccountToken: false
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 101
+  runAsGroup: 101
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+podAnnotations:
+  checksum/config: {{ include "maintenance.configData" . | sha256sum | quote }}
+ports:
+  - name: http
+    containerPort: 8080
+resources:
+  {{- toYaml .Values.resources | nindent 2 }}
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 20
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: config
+    mountPath: /etc/nginx/conf.d
+    readOnly: true
+  - name: sites
+    mountPath: /usr/share/nginx/sites
+    readOnly: true
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 16Mi
+  - name: config
+    configMap:
+      name: maintenance
+      items:
+        - key: default.conf
+          path: default.conf
+  - name: sites
+    configMap:
+      name: maintenance
+      items:
+        {{- range .Values.sites }}
+        - key: {{ .name }}.html
+          path: {{ .name }}/index.html
+        {{- end }}
+service:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end -}}
+
+{{- define "maintenance.configData" -}}
+{{- $data := dict "default.conf" (include "maintenance.nginxConf" .) -}}
+{{- range .Values.sites }}
+{{- $_ := set $data (printf "%s.html" .name) (include "maintenance.page" .) -}}
+{{- end }}
+{{- toYaml $data -}}
+{{- end -}}
+
+{{ include "common.configmap" (dict "root" $ "name" "maintenance" "data" (include "maintenance.configData" . | fromYaml)) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "maintenance" "spec" (include "maintenance.spec" . | fromYaml)) }}
+---
+{{- $hosts := list }}
+{{- range .Values.sites }}{{ $hosts = concat $hosts .hosts }}{{ end }}
+{{ include "common.httproutes" (dict "root" $ "name" "maintenance" "routes" (dict "backend" (dict "name" "maintenance" "port" 80) "public" (dict "hosts" $hosts))) }}

@@ -9,3 +9,13 @@ web:
 contact:
   image:
     tag: sha-49e69bf
+
+# Offline for now: platform/maintenance serves the production hosts with a 503
+# page. The pods keep running and promotions keep updating them. To bring the
+# site back, restore the hosts below (delete these overrides) and remove the
+# site from platform/maintenance/values.yaml in the same change.
+routes:
+  public:
+    hosts: []
+apexRedirect:
+  enabled: false
