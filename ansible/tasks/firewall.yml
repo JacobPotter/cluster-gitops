@@ -1,0 +1,64 @@
+# ufw rules every k3s node needs. Only adds allow rules: it never enables,
+# disables, resets ufw or changes its default policies, so existing rules (and
+# SSH) are untouched. A host with ufw inactive gets the rules for when it is
+# enabled.
+#
+# Node to node, everything is allowed: that covers the k3s ports (6443
+# supervisor/API, 10250 kubelet, 8472/udp flannel VXLAN, 2379-2380 etcd later),
+# MetalLB memberlist (7946 tcp/udp), node-exporter and anything else a pod
+# reaches on another node's IP.
+
+- name: Check ufw is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: firewall_ufw
+
+- name: Configure ufw
+  when: firewall_ufw.stat.exists
+  block:
+    - name: Allow SSH from the LAN
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+        from_ip: "{{ lan_cidr }}"
+        comment: ssh (ansible)
+
+    - name: Allow all traffic from the other k3s nodes
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ hostvars[item]['node_ip'] }}"
+        comment: "k3s node {{ item }}"
+      loop: "{{ groups['k3s_cluster'] | difference([inventory_hostname]) }}"
+
+    - name: Allow pod and Service traffic to the node
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ item }}"
+        comment: k3s pods/services
+      loop: ["{{ k3s_cluster_cidr }}", "{{ k3s_service_cidr }}"]
+
+    # Traffic for the MetalLB VIPs and NodePorts is DNATed to a pod and crosses
+    # the FORWARD chain, whose ufw default policy is DROP.
+    - name: Allow forwarded traffic to pods
+      community.general.ufw:
+        rule: allow
+        route: true
+        to_ip: "{{ k3s_cluster_cidr }}"
+        comment: k3s pod routing
+
+    - name: Allow forwarded traffic from pods
+      community.general.ufw:
+        rule: allow
+        route: true
+        from_ip: "{{ k3s_cluster_cidr }}"
+        comment: k3s pod routing
+
+    - name: Allow the Kubernetes API from the LAN (servers)
+      community.general.ufw:
+        rule: allow
+        port: "6443"
+        proto: tcp
+        from_ip: "{{ lan_cidr }}"
+        comment: k3s api
+      when: inventory_hostname in groups['k3s_server']

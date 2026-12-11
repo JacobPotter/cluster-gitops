@@ -1,0 +1,196 @@
+# Host preparation shared by rebuild.yml and join-agent.yml. Idempotent and
+# non-destructive: it never touches k3s data or volumes.
+
+- name: Read the k3s config
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/config.yaml
+  register: prepare_k3s_config
+  failed_when: false
+
+# k3s registers under the OS hostname unless node-name is set. Renaming a host
+# that already runs k3s would register a new node and orphan its volumes.
+- name: Check a hostname change cannot rename the Kubernetes node
+  ansible.builtin.assert:
+    that:
+      - prepare_k3s_config.content is not defined
+        or 'node-name' in (prepare_k3s_config.content | b64decode | from_yaml | default({}, true))
+    fail_msg: >-
+      k3s is installed on {{ inventory_hostname }} without node-name in
+      /etc/rancher/k3s/config.yaml, so changing the hostname would rename the
+      Kubernetes node. Write the config first (install-k3s.yml).
+    quiet: true
+  when: ansible_facts['hostname'] != node_hostname | default(ansible_facts['hostname'])
+
+- name: Set the hostname
+  ansible.builtin.hostname:
+    name: "{{ node_hostname }}"
+  when: node_hostname is defined
+
+- name: Map the hostname in /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ node_hostname }}"
+  when: node_hostname is defined
+
+- name: Configure a static address
+  when: node_static_network is defined
+  block:
+    - name: Find the installer's netplan files
+      ansible.builtin.find:
+        paths: /etc/netplan
+        patterns: "*.yaml"
+        excludes: 01-static.yaml
+      register: prepare_netplan_files
+
+    - name: Write the static netplan config
+      ansible.builtin.copy:
+        dest: /etc/netplan/01-static.yaml
+        owner: root
+        group: root
+        mode: "0600"
+        content: "{{ netplan | to_nice_yaml(indent=2) }}"
+      vars:
+        # Built as an expression: Ansible does not template YAML dict keys.
+        netplan_interface:
+          dhcp4: false
+          dhcp6: false
+          addresses: ["{{ node_static_network.address }}"]
+          routes:
+            - to: default
+              via: "{{ node_static_network.gateway }}"
+          nameservers:
+            addresses: "{{ node_static_network.nameservers }}"
+        netplan: "{{ {'network': {'version': 2, 'ethernets': {node_static_network.interface: netplan_interface}}} }}"
+      register: prepare_netplan
+
+    # Validate before anything else changes: netplan reads every file, so this
+    # checks the new config merged with the installer's.
+    - name: Validate the netplan config  # noqa: no-handler (must run before the files move)
+      ansible.builtin.command: netplan generate
+      changed_when: false
+      when: prepare_netplan is changed
+
+    # Kept under /root so the previous config can be restored by hand.
+    - name: Move other netplan files aside
+      ansible.builtin.command:
+        argv: [mv, "{{ item.path }}", "/root/{{ item.path | basename }}.disabled"]
+      loop: "{{ prepare_netplan_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      changed_when: true
+
+    # The address may change under this connection, so apply in the background
+    # and reconnect to node_ip.
+    - name: Apply the netplan config
+      ansible.builtin.shell: netplan generate && sleep 2 && netplan apply
+      async: 60
+      poll: 0
+      changed_when: true
+      when: prepare_netplan is changed or prepare_netplan_files.matched > 0
+
+    - name: Reconnect on the static address
+      when: not ansible_check_mode
+      block:
+        - name: Connect through node_ip from now on
+          ansible.builtin.set_fact:
+            ansible_host: "{{ node_ip }}"
+
+        - name: Wait for the node on its static address
+          ansible.builtin.wait_for_connection:
+            delay: 5
+            timeout: 120
+
+- name: Grow the root logical volume
+  community.general.lvol:
+    vg: "{{ root_lv.vg }}"
+    lv: "{{ root_lv.lv }}"
+    size: "{{ root_lv.size }}"
+    resizefs: true
+    shrink: false
+  when: root_lv is defined
+
+- name: Install packages k3s needs
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, iptables]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Load container networking modules at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k3s.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+- name: Load container networking modules now
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop: [overlay, br_netfilter]
+
+- name: Enable forwarding and bridge netfilter
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-k3s.conf
+    sysctl_set: true
+    reload: true
+  loop:
+    - net.ipv4.ip_forward
+    - net.bridge.bridge-nf-call-iptables
+    - net.bridge.bridge-nf-call-ip6tables
+
+# Container logs and AppArmor audit messages filled the journal on the server
+# (#117, #118).
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Cap the journal
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/90-size.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse={{ journald_max_use }}
+  register: prepare_journald
+
+- name: Restart journald  # noqa: no-handler (included task file; apply the cap now)
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted
+  when: prepare_journald is changed
+
+# Mode matches what the provisioner's setup script sets. Old volume directories
+# are left in place on purpose; see ansible/README.md.
+- name: Create the Postgres volume directory
+  ansible.builtin.file:
+    path: "{{ postgres_storage_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# etcd (#130) and TLS need synced clocks.
+- name: Read clock sync state
+  ansible.builtin.command: timedatectl show --property=NTPSynchronized --value
+  register: prepare_ntp
+  changed_when: false
+  check_mode: false
+
+- name: Check the clock is synchronized
+  ansible.builtin.assert:
+    that: prepare_ntp.stdout == 'yes'
+    fail_msg: "The clock on {{ inventory_hostname }} is not NTP-synchronized (timedatectl)."
+    quiet: true

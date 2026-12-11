@@ -1,0 +1,25 @@
+# k3s agent. Intel i7 10th gen, 64 GB, 500 GB NVMe (LVM), business-grade board.
+# Joins as an agent until the etcd migration (#130/#131), then becomes the
+# preferred cluster-init server.
+node_ip: 192.168.0.49
+node_hostname: webwizards-lab-2
+
+# The router reserves 192.168.0.49 for this MAC (7c:10:c9:8e:d0:ee); the node
+# also sets it statically, so it never depends on DHCP. Nameservers are the
+# router and a public resolver, never Blocky (README, LAN DNS).
+node_static_network:
+  interface: eno1
+  address: 192.168.0.49/24
+  gateway: 192.168.0.1
+  nameservers:
+    - 192.168.0.1
+    - 8.8.8.8
+
+# The installer allocated 100G of the 462G volume group to /. Grow it so images
+# and local-path volumes have room (#118); the rest stays free in the VG.
+root_lv:
+  vg: ubuntu-vg
+  lv: ubuntu-lv
+  size: 200g
+
+k3s_node_labels: {}

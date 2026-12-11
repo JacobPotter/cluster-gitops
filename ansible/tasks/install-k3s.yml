@@ -1,0 +1,132 @@
+# Installs k3s as k3s_role (server or agent) on a node and waits for it to be
+# Ready. Never uninstalls anything. On an existing install it updates the
+# config and restarts k3s if the config changed.
+#
+# Inputs: k3s_role, k3s_node_name (default: inventory_hostname),
+# k3s_node_labels (default: none). Agents also read the join token from
+# k3s_server_host.
+
+- name: Check the role
+  ansible.builtin.assert:
+    that: k3s_role in ['server', 'agent']
+    quiet: true
+
+- name: Set k3s facts
+  ansible.builtin.set_fact:
+    k3s_install_name: "{{ k3s_node_name | default(inventory_hostname) }}"
+    k3s_install_service: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+    k3s_install_labels: "{{ (k3s_node_labels | default({})).items() | map('join', '=') | list }}"
+
+- name: Read the existing k3s config
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/config.yaml
+  register: k3s_existing_config
+  failed_when: false
+
+- name: Check for an existing k3s binary
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_binary
+
+# A registered node keeps its name only while node-name (or, without it, the
+# hostname) stays the same. Refuse anything that would register a new node.
+- name: Check the node name does not change on a running install
+  ansible.builtin.assert:
+    that: k3s_install_name == k3s_current_name
+    fail_msg: >-
+      {{ inventory_hostname }} runs k3s as node '{{ k3s_current_name }}', but
+      the inventory wants '{{ k3s_install_name }}'. Changing it would register a
+      new node and orphan its local volumes. Fix k3s_node_name in
+      host_vars/{{ inventory_hostname }}/main.yml (after a rebuild, delete the
+      override).
+    quiet: true
+  vars:
+    k3s_current_name: >-
+      {{ (k3s_existing_config.content | b64decode | from_yaml | default({}, true)).get('node-name', ansible_facts['hostname'])
+         if k3s_existing_config.content is defined else ansible_facts['hostname'] }}
+  when: k3s_binary.stat.exists
+
+- name: Read the join token from the server
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/node-token
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_token
+  no_log: true
+  when: k3s_role == 'agent'
+
+- name: Create the k3s config directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the k3s config
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ (k3s_role_config | combine(k3s_node_config)) | to_nice_yaml }}"
+  vars:
+    k3s_node_config: >-
+      {{ {'node-name': k3s_install_name}
+         | combine({'node-label': k3s_install_labels} if k3s_install_labels | length > 0 else {}) }}
+    k3s_role_config: >-
+      {{ k3s_config if k3s_role == 'server' else
+         {'server': k3s_server_url,
+          'token': k3s_token.content | default('' | b64encode) | b64decode | trim,
+          'node-ip': node_ip} }}
+  register: k3s_config_file
+  no_log: "{{ k3s_role == 'agent' }}"   # contains the join token
+  diff: "{{ k3s_role == 'server' }}"
+
+- name: Download the k3s installer
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /tmp/k3s-install.sh
+    mode: "0700"
+  when: not k3s_binary.stat.exists
+
+- name: Install k3s as {{ k3s_role }}
+  ansible.builtin.command: /tmp/k3s-install.sh
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "{{ k3s_role }}"
+  args:
+    creates: /usr/local/bin/k3s
+  register: k3s_installed
+
+# k3s reads config.yaml only at start. Labels are applied again on every start
+# and never removed; taints only at registration (k3s docs).
+- name: Restart k3s to apply the config
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_install_service }}"
+    state: restarted
+  when:
+    - k3s_binary.stat.exists
+    - k3s_config_file is changed
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command:
+    argv: [k3s, kubectl, wait, --for=condition=Ready, "node/{{ k3s_install_name }}", --timeout=10s]
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_node_ready
+  until: k3s_node_ready.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+  when: not ansible_check_mode
+
+# Labels in config.yaml are only applied when k3s starts; also set them on the
+# live node so no restart is needed for a label change.
+- name: Apply node labels
+  ansible.builtin.command:
+    argv: "{{ ['k3s', 'kubectl', 'label', 'node', k3s_install_name, '--overwrite'] + k3s_install_labels }}"
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_labels
+  changed_when: "'labeled' in k3s_labels.stdout and 'not labeled' not in k3s_labels.stdout"
+  when:
+    - not ansible_check_mode
+    - k3s_install_labels | length > 0

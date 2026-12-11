@@ -1,0 +1,41 @@
+# Creates admin_user (ww-user) on an existing host, so every node can be
+# managed as the same user with one sudo password. Run it once per host that
+# was installed with a different user, connecting as that user:
+#
+#   ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
+#
+# Fresh hosts get admin_user from the Ubuntu installer and skip this. The
+# password is set only when the user is created; existing users are untouched.
+# See ansible/README.md.
+
+- name: Create the admin user
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check the password hash is defined
+      ansible.builtin.assert:
+        that: admin_user_password_hash | default('') | length > 0
+        fail_msg: >-
+          admin_user_password_hash is missing from secrets.yml. To match the
+          password on a host that already has the user, copy its hash:
+          `ssh ww-user@192.168.0.49 sudo getent shadow ww-user | cut -d: -f2`.
+          For a new password, use `openssl passwd -6` on a node. Run with
+          --ask-vault-pass.
+        quiet: true
+
+    - name: Create {{ admin_user }}
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        shell: /bin/bash
+        groups: [sudo]
+        append: true
+        password: "{{ admin_user_password_hash }}"
+        update_password: on_create
+      no_log: true
+
+    - name: Authorize the SSH key for {{ admin_user }}
+      ansible.posix.authorized_key:
+        user: "{{ admin_user }}"
+        key: "{{ admin_user_ssh_public_key }}"
+        state: present

@@ -1,8 +1,10 @@
-# Rebuilds the single-node k3s cluster from scratch and hands off to Argo CD.
+# Rebuilds the k3s cluster from scratch (one server, any number of agents) and
+# hands off to Argo CD.
 #
-# DESTRUCTIVE: the `k3s` tag uninstalls k3s, which deletes every cluster
-# resource and all local-path volumes on the node. Directories under
-# postgres_storage_path survive, unused; see ansible/README.md.
+# DESTRUCTIVE: the `k3s` tag uninstalls k3s on EVERY host in k3s_cluster,
+# which deletes every cluster resource and all local-path volumes. Directories
+# under postgres_storage_path survive, unused; see ansible/README.md.
+# To add a node without a wipe, use join-agent.yml.
 #
 #   ansible-playbook rebuild.yml -K --ask-vault-pass                    # full rebuild
 #   ansible-playbook rebuild.yml -K --ask-vault-pass --skip-tags k3s    # re-run day-0 only
@@ -47,6 +49,14 @@
           1.11+ is required. Install it with: brew install hashicorp/tap/terraform
         quiet: true
 
+    # Embedded etcd (several servers) is #130/#131.
+    - name: Check there is exactly one server
+      tags: [always]
+      ansible.builtin.assert:
+        that: groups['k3s_server'] | length == 1
+        fail_msg: rebuild.yml supports one k3s server (SQLite); k3s_server has {{ groups['k3s_server'] | length }}.
+        quiet: true
+
     - name: Confirm the wipe
       tags: [k3s]
       when: not (confirm_wipe | default(false) | bool)
@@ -54,19 +64,46 @@
         - name: Ask for confirmation
           ansible.builtin.pause:
             prompt: >-
-              This UNINSTALLS k3s on {{ groups['k3s_server'][0] }}
-              ({{ k3s_node_ip }}) and destroys all cluster data and volumes.
-              Type the host name to continue
+              This UNINSTALLS k3s on EVERY node and destroys all cluster data and
+              volumes: {% for h in groups['k3s_cluster'] %}{{ h }} ({{ hostvars[h]['node_ip'] }}){{ '' if loop.last else ', ' }}{% endfor %}.
+              {{ k3s_server_host }} becomes the server; the others join as agents.
+              Type the server's host name ({{ k3s_server_host }}) to continue
           register: wipe_confirmation
 
         - name: Verify confirmation
           ansible.builtin.assert:
-            that: wipe_confirmation.user_input == groups['k3s_server'][0]
+            that: wipe_confirmation.user_input == k3s_server_host
             fail_msg: Confirmation did not match; nothing was changed.
             quiet: true
 
-- name: Install k3s
-  hosts: k3s_server
+- name: Uninstall k3s
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  tags: [k3s]
+  tasks:
+    - name: Check for existing k3s installs
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/local/bin/k3s-agent-uninstall.sh
+        - /usr/local/bin/k3s-uninstall.sh
+      register: rebuild_uninstall_scripts
+
+    # Agents first, so none of them is left talking to a missing server.
+    - name: Uninstall k3s on agents (wipes the node)
+      ansible.builtin.command: /usr/local/bin/k3s-agent-uninstall.sh
+      when: rebuild_uninstall_scripts.results[0].stat.exists
+      changed_when: true
+
+    - name: Uninstall k3s on servers (wipes the cluster)
+      ansible.builtin.command: /usr/local/bin/k3s-uninstall.sh
+      when: rebuild_uninstall_scripts.results[1].stat.exists
+      changed_when: true
+      throttle: 1
+
+- name: Prepare nodes
+  hosts: k3s_cluster
   become: true
   tags: [k3s]
   tasks:
@@ -75,7 +112,7 @@
 
     # A host-level nginx was the LAN entry point for the previous kind-based
     # cluster (it proxied :80 into the Docker network). Envoy Gateway now serves
-    # 80/443 directly on the node IP via MetalLB, so nginx must not hold port 80.
+    # 80/443 through a MetalLB VIP, so nginx must not hold port 80.
     - name: Stop and disable legacy host nginx
       ansible.builtin.systemd_service:
         name: nginx
@@ -83,58 +120,25 @@
         enabled: false
       when: "'nginx.service' in ansible_facts.services"
 
-    - name: Check for an existing k3s install
-      ansible.builtin.stat:
-        path: /usr/local/bin/k3s-uninstall.sh
-      register: k3s_uninstall_script
+    - name: Prepare the host
+      ansible.builtin.include_tasks: tasks/prepare-node.yml
 
-    - name: Uninstall existing k3s (wipes the cluster)
-      ansible.builtin.command: /usr/local/bin/k3s-uninstall.sh
-      when: k3s_uninstall_script.stat.exists
-      changed_when: true
+    - name: Configure the firewall
+      ansible.builtin.include_tasks: tasks/firewall.yml
 
-    # Mode matches what the provisioner's setup script sets. Old volume directories
-    # are left in place on purpose; see ansible/README.md.
-    - name: Create the Postgres volume directory
-      ansible.builtin.file:
-        path: "{{ postgres_storage_path }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-
-    - name: Create k3s config directory
-      ansible.builtin.file:
-        path: /etc/rancher/k3s
-        state: directory
-        mode: "0755"
-
-    - name: Write k3s config
-      ansible.builtin.copy:
-        content: "{{ k3s_config | to_nice_yaml }}"
-        dest: /etc/rancher/k3s/config.yaml
-        mode: "0600"
-
-    - name: Download the k3s installer
-      ansible.builtin.get_url:
-        url: https://get.k3s.io
-        dest: /tmp/k3s-install.sh
-        mode: "0700"
-
-    - name: Install k3s {{ k3s_version }}
-      ansible.builtin.command: /tmp/k3s-install.sh
-      environment:
-        INSTALL_K3S_VERSION: "{{ k3s_version }}"
-      args:
-        creates: /usr/local/bin/k3s
-
-    - name: Wait for the node to be Ready
-      ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=10s
-      register: node_ready
-      until: node_ready.rc == 0
-      retries: 30
-      delay: 10
-      changed_when: false
+# The wipe removed every volume bound to the old node name, so the rebuild
+# registers each node under its inventory name (any k3s_node_name override in
+# host_vars is ignored here; delete it afterwards).
+- name: Install the k3s server
+  hosts: k3s_server
+  become: true
+  tags: [k3s]
+  tasks:
+    - name: Install k3s
+      ansible.builtin.include_tasks: tasks/install-k3s.yml
+      vars:
+        k3s_role: server
+        k3s_node_name: "{{ inventory_hostname }}"
 
     - name: Read the admin kubeconfig
       ansible.builtin.slurp:
@@ -156,10 +160,21 @@
       ansible.builtin.copy:
         content: >-
           {{ k3s_kubeconfig.content | b64decode
-             | replace('https://127.0.0.1:6443', 'https://' ~ k3s_node_ip ~ ':6443') }}
+             | replace('https://127.0.0.1:6443', k3s_server_url) }}
         dest: "{{ kubeconfig_path }}"
         mode: "0600"
       no_log: true
+
+- name: Join the k3s agents
+  hosts: k3s_agent
+  become: true
+  tags: [k3s]
+  tasks:
+    - name: Install k3s
+      ansible.builtin.include_tasks: tasks/install-k3s.yml
+      vars:
+        k3s_role: agent
+        k3s_node_name: "{{ inventory_hostname }}"
 
 - name: Bootstrap Argo CD and hand off to GitOps
   hosts: control

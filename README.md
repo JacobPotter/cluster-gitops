@@ -69,7 +69,7 @@ cluster-gitops/
 │   ├── files/portfolio-previews.yaml        # ApplicationSet for portfolio PR previews
 │   ├── files/wwsd-site-previews.yaml        # ApplicationSet for Web Wizards site PR previews
 │   └── templates/                           # Renders Applications, root app, ApplicationSets
-├── ansible/                                 # Day-0 cluster rebuild (k3s, Argo CD, bootstrap Secrets, Vault init)
+├── ansible/                                 # k3s nodes: join agents (join-agent.yml), full rebuild + day-0 bootstrap (rebuild.yml)
 │   ├── rebuild.yml
 │   └── inventory/                           # Node, versions, k3s flags; secrets.yml (git-ignored, ansible-vault)
 ├── terraform/
@@ -695,12 +695,15 @@ Long-lived AWS resources stay in Terraform; the disposable cluster is rebuilt by
 1. One time: `terraform -chdir=terraform/vault-kms apply` (KMS key, alias, IAM policy).
 2. Create the encrypted secrets file: `ansible/inventory/group_vars/all/secrets.yml` from `secrets.example.yml`
    (KMS access key, TLS cert/key, optional seed values), then `ansible-vault encrypt` it.
-3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes and reinstalls k3s, installs Argo CD,
+3. `cd ansible && ansible-playbook rebuild.yml -K --ask-vault-pass`. It wipes k3s on every node, installs the server
+   and joins the agents (`inventory/hosts.yml`), installs Argo CD,
    creates the bootstrap Secrets, syncs `root-bootstrap` and `vault`, initializes Vault, and applies
    `terraform/vault-config` (KV mount, policies, Kubernetes auth, baseline secrets) and `terraform/minio-config` (buckets,
    service users) with `scripts/apply-terraform.sh`.
 4. Move the root token and recovery key from `.vault-keys.json` to a password manager.
 5. Confirm `kubectl get vaultstaticsecrets -A` shows every secret synced and all Applications are Synced/Healthy.
+
+To add a node without a wipe, use `ansible/join-agent.yml` (see [`ansible/README.md`](ansible/README.md)).
 
 ### 2. Custom ArgoCD Health Checks for Vault Secrets Operator
 
