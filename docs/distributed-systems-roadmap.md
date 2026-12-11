@@ -70,8 +70,8 @@ graph TD
   end
 
   subgraph Telemetry ["Observability & Tracing"]
-    OTel["OpenTelemetry Collector"]
-    Jaeger[("Jaeger Tracing")]
+    OTel["Grafana Alloy (OTel collector)"]
+    Jaeger[("Grafana Tempo")]
     Prom[("Prometheus & Grafana")]
     
     CatalogSvc -.->|Spans| OTel
@@ -206,15 +206,15 @@ graph TD
 
 ```mermaid
 graph LR
-  Services[Services & Workers] -->|Traces & Spans| OTel[OpenTelemetry Collector]
-  OTel --> Jaeger[(Jaeger Tracing)]
+  Services[Services & Workers] -->|Traces & Spans| OTel[Grafana Alloy]
+  OTel --> Jaeger[(Grafana Tempo)]
   Services -->|Metrics /metrics| Prometheus[(Prometheus)]
   Prometheus --> Grafana[(Grafana Dashboards)]
 ```
 
 - **Milestone 5.1: Distributed Tracing with OpenTelemetry**
   - Inject W3C TraceContext headers across HTTP requests, gRPC metadata, and Redis Stream messages.
-  - Deploy `Jaeger` to visualize distributed trace lifecycles from frontend requests through gRPC services, database queries, and GPU inference.
+  - Use `Grafana Tempo` (in Grafana) to visualize distributed trace lifecycles from frontend requests through gRPC services, database queries, and GPU inference.
 - **Milestone 5.2: Metrics & GPU Utilization Dashboards**
   - Expose Prometheus metrics: worker queue depth, latency histograms, cache hit/miss ratios, gRPC error rates, and GPU VRAM/temperature metrics.
 - **Milestone 5.3: Fault Tolerance & Graceful Degradation**
@@ -230,7 +230,7 @@ graph LR
 | **2** | **Distributed Ingestion** | `Redis Streams`, Go Workers | Producer-consumer concurrency, task partitioning, backpressure, idempotency |
 | **3** | **GPU AI & Semantic Search**| `Ollama`, `pgvector`, `llama3.1` | Vector indexing, RAG pipelines, local hardware acceleration, semantic caching |
 | **4** | **gRPC Service Split** | `Protobuf`, `gRPC`, Envoy | Microservice boundaries, binary RPC serialization, API composition |
-| **5** | **Telemetry & Resiliency** | `OpenTelemetry`, `Jaeger`, `Prometheus` | Context propagation, distributed tracing, metrics, circuit breakers |
+| **5** | **Telemetry & Resiliency** | `OpenTelemetry`, `Grafana Tempo`, `Prometheus` | Context propagation, distributed tracing, metrics, circuit breakers |
 
 ---
 
@@ -283,7 +283,7 @@ gantt
     AI & Ingest Microservices + BFF Gateway       :p4b, after p4, 4d
     
     section Phase 5: Telemetry & Resiliency
-    OpenTelemetry & Jaeger Tracing                :p5, after p4b, 4d
+    OpenTelemetry & Tempo Tracing                :p5, after p4b, 4d
     Prometheus Metrics & Fallback Circuits        :p5b, after p5, 4d
 ```
 
@@ -296,7 +296,7 @@ gantt
 | **Week 3**<br>*(Dec 02 – Dec 08)* | **Phase 2 Finish + Phase 3 Start**<br>- Decoupled `cmd/worker` pool (retries, DLQ, idempotency)<br>- `pgvector` & `nomic-embed-text` embeddings<br>- `/api/v1/search/semantic` cosine query | 45–50 hrs | Ingestion operates asynchronously without timeouts; GPU is actively leveraged for natural language search. |
 | **Week 4**<br>*(Dec 09 – Dec 15)* | **Phase 3 Finish + Phase 4 Start**<br>- `/api/v1/ai/advisor` (llama3.1 SSE streaming)<br>- Protobuf contracts (`catalog`, `ai`, `ingest`)<br>- Catalog microservice implementation | 45–50 hrs | LLM battle strategy generation streaming live; microservice contracts defined with binary gRPC interfaces. |
 | **Week 5**<br>*(Dec 16 – Dec 22)* | **Phase 4 Finish**<br>- AI & Ingest microservices<br>- Envoy / BFF composition layer | 45–50 hrs | Decouples monolithic codebase into isolated services with strongly typed RPC communication. |
-| **Week 6**<br>*(Dec 23 – Dec 30)* | **Phase 5 + Hardening**<br>- OpenTelemetry distributed tracing & Jaeger<br>- Prometheus metrics & GPU monitoring<br>- Circuit breakers & fallback mechanisms | 35–45 hrs | Provides end-to-end distributed observability, performance analytics, and graceful degradation under load. |
+| **Week 6**<br>*(Dec 23 – Dec 30)* | **Phase 5 + Hardening**<br>- OpenTelemetry distributed tracing & Tempo<br>- Prometheus metrics & GPU monitoring<br>- Circuit breakers & fallback mechanisms | 35–45 hrs | Provides end-to-end distributed observability, performance analytics, and graceful degradation under load. |
 
 ### 7.4 Daily Operational Rhythm
 

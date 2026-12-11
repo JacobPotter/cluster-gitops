@@ -54,12 +54,15 @@ cluster-gitops/
 │   │   └── templates/                       # blocky.yaml, k8s-gateway.yaml (narrow RBAC)
 │   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
 │   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
+│   ├── alloy/                               # Alloy: node log agent + OTLP/Faro gateway (rum.* routes)
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
 │   ├── maintenance/                         # 503 page for offline production hosts (wwsd-site, portfolio)
 │   ├── minio/                               # MinIO S3 object storage
+│   ├── loki/                                # Loki (logs), monolithic with filesystem storage
 │   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
+│   ├── tempo/                               # Tempo (traces), single binary with local storage
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
 │   └── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
 ├── bootstrap/                               # App-of-Apps Helm chart
@@ -405,9 +408,13 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   ```
 
 ### Monitoring (Grafana and Prometheus)
-Prometheus runs internally in `monitoring`, scrapes itself, kube-state-metrics, node-exporter, and annotated pods, and
-retains 15 days of metrics on an 8Gi PVC. Grafana uses a persistent 5Gi PVC and has Prometheus provisioned as its default
-data source at `http://prometheus-server`.
+Metrics (Prometheus), logs (Loki), traces (Tempo) and frontend real-user monitoring (Faro, through Alloy) all land in
+Grafana, linked to each other. The architecture, retention, conventions and how to add a target, app or alert are in
+[docs/observability.md](docs/observability.md).
+
+Prometheus runs internally in `monitoring` on `webwizards-lab-2`, scrapes itself, kube-state-metrics, node-exporter,
+annotated pods and a few extra jobs, and retains 30 days (capped at 35GB) on a 40Gi PVC. Grafana uses a persistent 5Gi
+PVC, with Prometheus (default), Loki and Tempo provisioned as data sources.
 
 - Grafana provisions Node Exporter Full (`1860`), Kubernetes Global, Namespaces, Nodes, and Pods (`15757`–`15760`), and
   Blocky (`13768`) dashboards from pinned Grafana.com revisions. Blocky's query-log panels stay empty because no query
@@ -418,8 +425,9 @@ data source at `http://prometheus-server`.
 - The PokeDB chart annotates API pods for scraping. Until an API image containing `/metrics` is built and promoted,
   Prometheus will discover the target but receive a 404; the dashboard has data after that release rolls out.
 - **Alerts**: Rules are provisioned from `platform/grafana/values.yaml` and sent to the `slack` contact point. They cover
-  Web Wizards leads that could not be emailed, and the contact service being down. Alerts cannot be sent while the node or
-  its internet connection is down.
+  Web Wizards leads that could not be emailed, the contact service being down, and platform health (node disk, pods,
+  scrape targets, dropped telemetry, Postgres replication, certificates, the poke-db dead-letter queue). Alerts cannot be
+  sent while the server node or its internet connection is down.
 - **Grafana LAN URL**: `http://grafana.webwizards-lab` (no public route).
 - **Credentials**: Synchronized from Vault (`secret/grafana`) into `grafana-admin` in namespace `monitoring`.
 - **Prometheus**: Cluster-internal only; there is no external HTTPRoute.
@@ -673,6 +681,9 @@ kubectl apply -f bootstrap/root-app.yaml
 | `minio` | `platform/minio` | `minio` | 0 |
 | `prometheus` | `platform/prometheus` | `monitoring` | 0 |
 | `grafana` | `platform/grafana` | `monitoring` | 0 |
+| `loki` | `platform/loki` | `monitoring` | 0 |
+| `tempo` | `platform/tempo` | `monitoring` | 0 |
+| `alloy` | `platform/alloy` | `monitoring` | 0 |
 | `poke-db-prod` | `apps/poke-db` + `values-prod.yaml` | `poke-db` | 1 |
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
