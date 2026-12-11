@@ -89,7 +89,8 @@ the password file at startup, even for `--syntax-check`, which would break CI an
 2. Reserve its IP on the router (README, router runbook), and add a Blocky record in `platform/dns/values.yaml`.
 3. Add the host to `k3s_agent` in `inventory/hosts.yml`, and create `inventory/host_vars/<host>/main.yml` with `node_ip`,
    `node_hostname` and `node_static_network`.
-4. Review, then join. On the first run, pass the address it has now (for example from DHCP):
+4. Review, then join. On the first run, pass the address it has now (for example from DHCP), keyed by the host's
+   `node_hostname`:
    ```bash
    cd ansible
    ansible-playbook join-agent.yml -K --ask-vault-pass --check --diff \
