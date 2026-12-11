@@ -65,8 +65,22 @@ $EDITOR secrets.yml                    # KMS access key required; admin user has
 ansible-vault encrypt secrets.yml
 ```
 
-Keep the vault password (and a copy of `secrets.yml`) in your password manager. Every playbook needs `--ask-vault-pass`,
-because the inventory loads `secrets.yml`.
+Keep the vault password (and a copy of `secrets.yml`) in your password manager. Every playbook needs the vault password,
+because the inventory loads `secrets.yml`: pass `--ask-vault-pass`, or read it from 1Password.
+
+### Vault password from 1Password (`op`)
+
+`scripts/ansible-vault-pass` prints the password with `op read`. Set it once per shell, and drop `--ask-vault-pass` from
+every command (`ansible-playbook` and `ansible-vault`):
+
+```bash
+export ANSIBLE_VAULT_PASSWORD_FILE="$(git rev-parse --show-toplevel)/scripts/ansible-vault-pass"
+export ANSIBLE_VAULT_OP_REF='op://<vault>/<item>/password'   # field menu -> Copy Secret Reference
+```
+
+Or pass it to one command: `--vault-password-file ../scripts/ansible-vault-pass`. Without `ANSIBLE_VAULT_OP_REF`, the
+script reads `op://Private/cluster-gitops ansible vault/password`. It isn't set in `ansible.cfg`, because Ansible runs
+the password file at startup, even for `--syntax-check`, which would break CI and machines without `op`.
 
 ## Add a fresh server as an agent
 

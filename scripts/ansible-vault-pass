@@ -1,0 +1,22 @@
+#!/bin/sh
+# Prints the Ansible vault password from 1Password, in place of
+# --ask-vault-pass. Ansible runs an executable password file and reads stdout:
+#   ansible-playbook join-agent.yml -K --vault-password-file ../scripts/ansible-vault-pass
+# or, for every command in this shell (ansible-playbook and ansible-vault):
+#   export ANSIBLE_VAULT_PASSWORD_FILE="$(git rev-parse --show-toplevel)/scripts/ansible-vault-pass"
+#
+# Not set in ansible.cfg on purpose: Ansible runs the password file at startup,
+# even for --syntax-check, so CI and machines without op would fail.
+#
+# Set ANSIBLE_VAULT_OP_REF to read a different 1Password item, for example:
+#   export ANSIBLE_VAULT_OP_REF='op://Private/cluster-gitops ansible vault/password'
+# Copy the reference from 1Password: field menu -> Copy Secret Reference.
+set -eu
+
+ref="${ANSIBLE_VAULT_OP_REF:-op://Private/cluster-gitops ansible vault/password}"
+
+if ! command -v op >/dev/null 2>&1; then
+  echo "ansible-vault-pass: the 1Password CLI (op) is not installed; use --ask-vault-pass instead" >&2
+  exit 1
+fi
+exec op read --no-newline "$ref"

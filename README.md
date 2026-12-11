@@ -81,6 +81,7 @@ cluster-gitops/
 ├── scripts/
 │   ├── apply-terraform.sh                   # Port-forward Vault/MinIO and apply terraform/vault-config, minio-config
 │   ├── validate-charts.sh                   # Build, lint, and render every chart
+│   ├── ansible-vault-pass                   # Ansible vault password from 1Password (op), opt-in
 │   └── verify-lan-dns.sh                    # Read-only LAN DNS checks (Blocky, LAN zone, node records)
 └── README.md
 ```
