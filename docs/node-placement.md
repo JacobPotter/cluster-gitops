@@ -9,7 +9,7 @@ where each workload that depends on its node must run, and how the charts enforc
 | Host | Kubernetes node name | IP | Role | Labels |
 |---|---|---|---|---|
 | `webwizards-lab-1` | `potter-dev-lab` | `192.168.0.213` | k3s server (SQLite) | `webwizardssoftware.com/ollama=true`, `webwizardssoftware.com/stateful=true` |
-| `webwizards-lab-2` | `webwizards-lab-2` | `192.168.0.49` | k3s agent | none |
+| `webwizards-lab-2` | `webwizards-lab-2` | `192.168.0.49` | k3s agent | `webwizardssoftware.com/observability=true` |
 
 `webwizards-lab-1` was called `potter-dev-lab`. Its OS hostname changed, but k3s still registers the old name
 (`k3s_node_name` in `ansible/inventory/host_vars/webwizards-lab-1/main.yml`). Every existing local-path PV has node
@@ -26,6 +26,9 @@ Labels describe a node's role, not its name (`docs/terraform-iac-roadmap.md`: no
 - **`webwizardssoftware.com/ollama=true`**: Ollama runs on this host and listens on port 11434.
 - **`webwizardssoftware.com/stateful=true`**: this node may hold node-local volumes. Its `/home/k3s-postgres` (the
   `local-path-postgres` base path) and its k3s data directory are on fast local disk.
+- **`webwizardssoftware.com/observability=true`**: this node holds the observability data (Prometheus, Loki, Tempo).
+  It's the node with the large root disk, so metrics, logs and traces never compete with the stateful workloads for the
+  server's small root disk (#118). Losing it loses telemetry history, not application data.
 
 ## Placement policy
 
@@ -36,7 +39,7 @@ Labels describe a node's role, not its name (`docs/terraform-iac-roadmap.md`: no
 | poke-db Redis | `redis-pvc`, 2Gi `local-path` | `stateful` | `apps/poke-db/values.yaml` `redis.nodeSelector` | Node-bound volume; holds the ingestion stream |
 | MinIO | `minio-pvc`, 10Gi `local-path` | `stateful` | `platform/minio/values.yaml` `nodeSelector` | Node-bound volume |
 | Vault | data, 10Gi `local-path` | `stateful` | `platform/vault/values.yaml` `vault.server.nodeSelector` | Node-bound volume (file storage) |
-| Prometheus server | 8Gi `local-path` | `stateful` | `platform/prometheus/values.yaml` `prometheus.server.nodeSelector` | Node-bound volume |
+| Prometheus server | 40Gi `local-path` | `observability` | `platform/prometheus/values.yaml` `prometheus.server.nodeSelector` | Node-bound volume; large disk |
 | Grafana | 5Gi `local-path` | `stateful` | `platform/grafana/values.yaml` `grafana.nodeSelector` | Node-bound volume |
 
 The poke-db values also apply to PR previews (`bootstrap/files/poke-db-previews.yaml`), so preview databases and Redis

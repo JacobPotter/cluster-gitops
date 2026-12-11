@@ -22,4 +22,7 @@ root_lv:
   lv: ubuntu-lv
   size: 200g
 
-k3s_node_labels: {}
+# Placement labels (docs/node-placement.md). Observability data (Prometheus,
+# Loki, Tempo) lives here: the large NVMe disk, not the server's root (#118).
+k3s_node_labels:
+  webwizardssoftware.com/observability: "true"
