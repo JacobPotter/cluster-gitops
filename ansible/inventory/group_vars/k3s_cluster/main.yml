@@ -8,4 +8,10 @@ ansible_user: "{{ admin_user }}"
 #   -e '{"node_bootstrap_ips": {"webwizards-lab-2": "192.168.0.109"}}'
 # prepare-node.yml switches the connection to node_ip once the static address
 # is applied.
-ansible_host: "{{ (node_bootstrap_ips | default({}))[inventory_hostname] | default(node_ip) }}"
+#
+# Keyed by node_hostname, not inventory_hostname: in a task delegated to
+# another host (for example reading the join token on the server), this is
+# templated with the delegated host's variables but the ORIGINAL host's
+# inventory_hostname, so inventory_hostname would send the server's task to
+# the new node's bootstrap address.
+ansible_host: "{{ (node_bootstrap_ips | default({}))[node_hostname] | default(node_ip) }}"
