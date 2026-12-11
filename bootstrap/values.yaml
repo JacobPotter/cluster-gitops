@@ -32,6 +32,12 @@ applications:
     syncWave: -2
     serverSideApply: true   # CNPG CRDs exceed the client-side apply annotation limit.
 
+  - name: k6-operator
+    path: platform/k6-operator
+    namespace: k6-operator
+    syncWave: -2
+    serverSideApply: true   # The TestRun CRD exceeds the client-side apply annotation limit.
+
   - name: cert-manager
     path: platform/cert-manager
     namespace: cert-manager

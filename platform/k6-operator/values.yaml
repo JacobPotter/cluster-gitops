@@ -1,0 +1,10 @@
+# Values for the upstream grafana/k6-operator chart.
+k6-operator:
+  # Argo CD creates the destination namespace; the chart would otherwise
+  # render its own Namespace resource.
+  namespace:
+    create: false
+  manager:
+    # Structured JSON logs instead of the chart's development (console) format.
+    logging:
+      development: false

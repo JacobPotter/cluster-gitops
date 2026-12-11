@@ -55,6 +55,7 @@ cluster-gitops/
 │   ├── envoy-gateway/                       # Umbrella: Envoy Gateway + Gateway API CRDs + `eg` GatewayClass
 │   ├── gateway/                             # Shared Gateway + public HTTP-to-HTTPS redirects
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
+│   ├── k6-operator/                         # Umbrella: grafana/k6-operator + TestRun CRDs (namespace k6-operator)
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
 │   ├── maintenance/                         # 503 page for offline production hosts (wwsd-site, portfolio)
@@ -665,6 +666,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `envoy-gateway` (server-side apply) | `platform/envoy-gateway` | `envoy-gateway-system` | -3 |
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
 | `cloudnative-pg` (server-side apply) | `platform/cloudnative-pg` | `cnpg-system` | -2 |
+| `k6-operator` (server-side apply) | `platform/k6-operator` | `k6-operator` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
