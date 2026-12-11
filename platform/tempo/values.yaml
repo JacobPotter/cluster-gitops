@@ -1,0 +1,69 @@
+# Grafana Tempo, one instance with local storage on webwizards-lab-2.
+# Alloy (platform/alloy) forwards OTLP traces from apps, Envoy and Faro.
+# The metrics generator writes service-graph and span (RED) metrics to
+# Prometheus. Grafana queries it as datasource `tempo`.
+# See docs/observability.md.
+tempo:
+  fullnameOverride: tempo
+
+  tempo:
+    reportingEnabled: false
+    # 7 days of traces.
+    retention: 168h
+    # Everything is sent as OTLP through Alloy. The chart's default Jaeger
+    # receivers stay open: its port templates read
+    # tempo.receivers.jaeger.protocols directly, and Helm merges this map into
+    # the default, so they can't be removed here. Nothing sends to them, and the
+    # Service is cluster-internal (no route).
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: "0.0.0.0:4317"
+          http:
+            endpoint: "0.0.0.0:4318"
+    storage:
+      trace:
+        backend: local
+        local:
+          path: /var/tempo/traces
+        wal:
+          path: /var/tempo/wal
+    metricsGenerator:
+      enabled: true
+      storage:
+        path: /var/tempo/generator
+        remote_write:
+          - url: http://prometheus-server.monitoring.svc.cluster.local/api/v1/write
+            send_exemplars: true
+      processor:
+        service_graphs:
+          dimensions:
+            - deployment.environment
+        span_metrics:
+          dimensions:
+            - deployment.environment
+          enable_target_info: true
+      registry:
+        external_labels:
+          source: tempo
+    overrides:
+      defaults:
+        metrics_generator:
+          processors:
+            - service-graphs
+            - span-metrics
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 3Gi
+
+  persistence:
+    enabled: true
+    size: 20Gi
+
+  # Observability data lives on the node with the large disk (#118).
+  nodeSelector:
+    webwizardssoftware.com/observability: "true"

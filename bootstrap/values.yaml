@@ -80,6 +80,17 @@ applications:
     namespace: monitoring
     syncWave: 0
 
+  # Logs and traces for Grafana (docs/observability.md).
+  - name: loki
+    path: platform/loki
+    namespace: monitoring
+    syncWave: 0
+
+  - name: tempo
+    path: platform/tempo
+    namespace: monitoring
+    syncWave: 0
+
   - name: poke-db-prod
     path: apps/poke-db
     namespace: poke-db
