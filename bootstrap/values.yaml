@@ -101,6 +101,14 @@ applications:
     syncWave: 1
     notifications: true
 
+  - name: wwsd-site-prod
+    path: apps/wwsd-site
+    namespace: wwsd-site
+    valueFiles:
+      - values-prod.yaml
+    syncWave: 1
+    notifications: true
+
 # Retry policy shared by every Application. On a fresh cluster, resources that
 # depend on CRDs from another Application (VSO, Gateway API) can fail until
 # those CRDs exist; retries let them converge without manual syncs.
