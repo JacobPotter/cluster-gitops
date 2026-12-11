@@ -234,7 +234,7 @@ Prerequisites: the primary zone is cut over (§3), the personal domain is regist
 
    After the sync, watch `kubectl get certificaterequests,orders,challenges -A`. Once the certificate is `Ready`, **every public host shows an untrusted-issuer warning** until step 2. To abort, roll back as described in "Back up and restore the Secret".
 2. **Prod.** When `kubectl -n default get certificate webwizardssoftware-tls` is `READY True` and `scripts/verify-tls.sh -s` passes (SANs and expiry), set `certificate.issuer: letsencrypt-prod` in a reviewed commit. cert-manager reissues because the issuer changed.
-3. **Verify** with `scripts/verify-tls.sh` (default hosts: the apex, `argo`, `pr-42.poke-db` and `jacoblpotter.me`; add `-c 192.168.0.213` to test from the LAN). Every check must pass: the Let's Encrypt issuer, the SAN, more than 30 days to expiry and a verified chain. Then back up the prod Secret.
+3. **Verify** with `scripts/verify-tls.sh` (default hosts: the apex, `argo`, `pr-42.poke-db` and `jacoblpotter.me`; add `-c 192.168.0.215` to test from the LAN). Every check must pass: the Let's Encrypt issuer, the SAN, more than 30 days to expiry and a verified chain. Then back up the prod Secret.
 
 Once the certificate is enabled:
 

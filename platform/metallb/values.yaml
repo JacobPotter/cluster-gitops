@@ -1,10 +1,13 @@
-# The lan pool preserves Envoy Gateway's address. The dedicated dns pool is
-# excluded from automatic assignment; reserve its address outside the router's
-# DHCP range and request it explicitly from the Blocky Service.
+# The lan pool holds the Gateway VIP (Envoy Gateway). It is a dedicated
+# address, not a node IP: with externalTrafficPolicy Local, MetalLB announces it
+# from whichever node runs Envoy, which must never take over a node's own IP.
+# The router forwards 80/443 to it. The dedicated dns pool is excluded from
+# automatic assignment and requested explicitly by the Blocky Service. Reserve
+# both addresses outside the router's DHCP range.
 pools:
   - name: lan
     addresses:
-      - 192.168.0.213/32
+      - 192.168.0.215/32
     autoAssign: true
   - name: dns
     addresses:

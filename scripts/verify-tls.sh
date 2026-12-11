@@ -13,14 +13,14 @@
 #
 # Options:
 #   -c ADDR  Connect to ADDR instead of resolving HOST (e.g. the Gateway VIP
-#            192.168.0.213 from the LAN); SNI stays HOST.
+#            192.168.0.215 from the LAN); SNI stays HOST.
 #   -p PORT  Port (default 443).
 #   -d DAYS  Minimum days until expiry (default 30, the renewBefore window).
 #   -s       Accept the Let's Encrypt staging issuer (letsencrypt-staging).
 #
 # Examples:
 #   scripts/verify-tls.sh
-#   scripts/verify-tls.sh -s -c 192.168.0.213
+#   scripts/verify-tls.sh -s -c 192.168.0.215
 #   scripts/verify-tls.sh -d 60 poke-db.webwizardssoftware.com www.jacoblpotter.me
 set -euo pipefail
 
