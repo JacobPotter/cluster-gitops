@@ -9,11 +9,14 @@
 
 # k3s registers under the OS hostname unless node-name is set. Renaming a host
 # that already runs k3s would register a new node and orphan its volumes.
+# In check mode, install-k3s.yml earlier in the play has not really written its
+# config (which always sets node-name), so a pending write counts as written.
 - name: Check a hostname change cannot rename the Kubernetes node
   ansible.builtin.assert:
     that:
       - prepare_k3s_config.content is not defined
         or 'node-name' in (prepare_k3s_config.content | b64decode | from_yaml | default({}, true))
+        or (ansible_check_mode and k3s_config_file is defined and k3s_config_file is changed)
     fail_msg: >-
       k3s is installed on {{ inventory_hostname }} without node-name in
       /etc/rancher/k3s/config.yaml, so changing the hostname would rename the
