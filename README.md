@@ -561,7 +561,8 @@ the Tether app has the same settings.
 | Client DNS | Advanced → Network → DHCP Server | Primary DNS `192.168.0.214`, Secondary DNS `192.168.0.1`. |
 | Router upstream | Advanced → Network → Internet → Advanced settings (DNS) | ISP (automatic) or public resolvers. Never `192.168.0.214`. |
 | IPv6 | Advanced → IPv6 | If enabled, LAN address assignment must not hand out the router as a DNS server (RDNSS/DHCPv6), or disable LAN IPv6. `scripts/verify-lan-dns.sh` fails if a client has an IPv6 resolver. |
-| Port-forward | Advanced → NAT Forwarding → Virtual Servers | 80 and 443 → `192.168.0.215` (the Gateway VIP). |
+| Port-forward | NAT Forwarding → Port Forwarding (Virtual Servers on older firmware) | Edit the 80 and 443 entries: Device IP Address `192.168.0.215` (the Gateway VIP; type it in, it isn't a listed device). |
+| DMZ | NAT Forwarding → DMZ | Disabled, or not pointing at a node: it would bypass the port-forwards. |
 
 Save, then reconnect a client (or renew its lease) and run `scripts/verify-lan-dns.sh`.
 
@@ -599,8 +600,8 @@ node IP would move with it once the cluster has more than one node (#125).
 1. Make sure `192.168.0.215` is outside the router's DHCP pool and unused (`ping -c1 192.168.0.215` gets no reply).
 2. Merge. When the `metallb` Application is synced, `kubectl -n envoy-gateway-system get svc` shows
    `EXTERNAL-IP 192.168.0.215`, and LAN names answer with it (`dig @192.168.0.214 grafana.webwizards-lab +short`).
-3. On the router, change the 80 and 443 port-forwards from `.213` to `.215` (TP-Link: Advanced → NAT Forwarding →
-   Virtual Servers).
+3. On the router, change the 80 and 443 port-forwards from `.213` to `.215` (TP-Link: NAT Forwarding → Port
+   Forwarding; Virtual Servers on older firmware). Check that NAT Forwarding → DMZ doesn't point at `.213`.
 4. Verify from the LAN with `scripts/verify-tls.sh -c 192.168.0.215`, and from outside (for example a phone off Wi-Fi)
    that the public hosts load.
 
