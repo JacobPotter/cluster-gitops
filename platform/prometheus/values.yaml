@@ -1,14 +1,33 @@
 prometheus:
   server:
     fullnameOverride: prometheus-server
-    retention: 15d
+    # 30 days, capped at 35GB so the volume (40Gi, not enforced by local-path)
+    # never fills the node. Whichever limit is hit first applies.
+    retention: 30d
+    retentionSize: 35GB
     persistentVolume:
       enabled: true
-      size: 8Gi
-    # local-path volumes are node-bound: keep the pod (and a new PVC after a
-    # rebuild) on a stateful node. See docs/node-placement.md.
+      size: 40Gi
+    # Observability data lives on the node with the large disk, away from the
+    # server's small root disk (#118). The volume is node-bound (local-path).
+    # See docs/node-placement.md and docs/observability.md.
     nodeSelector:
-      webwizardssoftware.com/stateful: "true"
+      webwizardssoftware.com/observability: "true"
+    # Replaces the chart default, so web.enable-lifecycle is repeated.
+    # - remote-write receiver: Tempo's metrics-generator and Alloy push here.
+    # - OTLP receiver: OTLP metrics from apps, forwarded by Alloy.
+    # - exemplar storage: links histogram samples to traces in Tempo.
+    extraFlags:
+      - web.enable-lifecycle
+      - web.enable-remote-write-receiver
+      - web.enable-otlp-receiver
+      - enable-feature=exemplar-storage
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1Gi
+      limits:
+        memory: 4Gi
   alertmanager:
     enabled: false
   prometheus-pushgateway:
