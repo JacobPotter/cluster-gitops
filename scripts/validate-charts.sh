@@ -89,9 +89,12 @@ check_tls_cutover_pairing() {
     rm -rf "$tmp_dir"
     return
   fi
+  # Rendered with the preview values: production can be offline (no public
+  # hosts, see platform/maintenance), while previews always use the personal
+  # domain (pr-N.jacoblpotter.me).
   if ! helm template portfolio "$root/apps/portfolio" \
-    -f "$root/apps/portfolio/values-prod.yaml" > "$portfolio_render"; then
-    echo "TLS cutover pairing check: could not render apps/portfolio/values.yaml with values-prod.yaml" >&2
+    -f "$root/apps/portfolio/values-preview.yaml" > "$portfolio_render"; then
+    echo "TLS cutover pairing check: could not render apps/portfolio/values.yaml with values-preview.yaml" >&2
     status=1
     rm -rf "$tmp_dir"
     return

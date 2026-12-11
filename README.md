@@ -57,6 +57,7 @@ cluster-gitops/
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
+│   ├── maintenance/                         # 503 page for offline production hosts (wwsd-site, portfolio)
 │   ├── minio/                               # MinIO S3 object storage
 │   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
@@ -675,6 +676,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
 | `wwsd-site-prod` | `apps/wwsd-site` + `values-prod.yaml` | `wwsd-site` | 1 |
+| `maintenance` | `platform/maintenance` | `maintenance` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 | `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
 | `wwsd-site-previews` (ApplicationSet) | `apps/wwsd-site` + `values-preview.yaml` | `wwsd-site-pr-<N>` | 1 |

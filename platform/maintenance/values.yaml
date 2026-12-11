@@ -1,0 +1,34 @@
+# Maintenance page for production hosts that are offline. Every request to a
+# listed host gets the site's page with HTTP 503 and Retry-After, so search
+# engines treat the outage as temporary.
+#
+# A host must not also be routed by its app: Gateway API gives a hostname to
+# the oldest HTTPRoute. To bring a site back, remove its entry here and restore
+# its hosts in the app's values-prod.yaml.
+image:
+  repository: nginxinc/nginx-unprivileged
+  tag: 1.30.6-alpine
+
+resources:
+  requests:
+    cpu: 5m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Seconds sent in Retry-After.
+retryAfter: 3600
+
+sites:
+  - name: wwsd
+    hosts:
+      - webwizardssoftware.com
+      - www.webwizardssoftware.com
+    title: Web Wizards Software Development
+    message: We're building something new. Check back soon.
+  - name: portfolio
+    hosts:
+      - jacoblpotter.me
+      - www.jacoblpotter.me
+    title: Jacob Potter
+    message: The portfolio is being updated. Check back soon.

@@ -1,8 +1,10 @@
 {{- $gw := .Values.routes.gateway | default dict -}}
 {{ include "common.httproutes" (dict "root" $ "name" "web" "routes" .Values.routes) }}
+{{- if .Values.routes.public.hosts }}
 ---
 # common.httproutes supports one backend per host, so the form endpoint has its
 # own route. An exact path match takes precedence over the web route's prefix.
+# Skipped without hosts: an HTTPRoute with no hostnames matches every host.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -28,6 +30,7 @@ spec:
       backendRefs:
         - name: contact
           port: 80
+{{- end }}
 {{- if .Values.apexRedirect.enabled }}
 ---
 # The redirect sets no path, so the path and query are kept.

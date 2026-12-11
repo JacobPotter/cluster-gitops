@@ -109,6 +109,12 @@ applications:
     syncWave: 1
     notifications: true
 
+  # 503 page for production hosts that are offline (wwsd-site, portfolio).
+  - name: maintenance
+    path: platform/maintenance
+    namespace: maintenance
+    syncWave: 1
+
 # Retry policy shared by every Application. On a fresh cluster, resources that
 # depend on CRDs from another Application (VSO, Gateway API) can fail until
 # those CRDs exist; retries let them converge without manual syncs.
