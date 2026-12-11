@@ -16,6 +16,9 @@
 #   ./scripts/apply-terraform.sh [--keys-file <path>] [--auto-approve] [stack ...]
 #   Stacks default to: vault-config minio-config (applied in that order).
 #
+# State lives in S3 (docs/terraform-state.md): terraform init needs a valid
+# dns-paid AWS profile session (aws login --profile dns-paid).
+#
 # Token: VAULT_TOKEN from the environment, otherwise .root_token from the keys
 # file written by `vault operator init` (default: .vault-keys.json).
 #

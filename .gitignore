@@ -9,6 +9,9 @@
 *.tfstate
 *.tfstate.*
 
+# Temporary local backend: first apply of state-backend, or a migration rollback (docs/terraform-state.md)
+terraform/*/backend_override.tf
+
 # Helm dependency archives (Argo CD runs `helm dependency build`)
 **/charts/*.tgz
 
