@@ -1,0 +1,30 @@
+{{- /*
+Local rate limit for the Faro collector, per client IP, on both rum routes.
+0.0.0.0/0 covers IPv4 only; ::/0 adds IPv6 clients.
+*/ -}}
+{{- range $route := list "rum" "rum-lan" }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ $route }}-ratelimit
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" $route) | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $route }}
+  rateLimit:
+    local:
+      rules:
+        {{- range $cidr := list "0.0.0.0/0" "::/0" }}
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: {{ $cidr }}
+          limit:
+            requests: {{ $.Values.rumRateLimit.requestsPerMinute }}
+            unit: Minute
+        {{- end }}
+{{- end }}

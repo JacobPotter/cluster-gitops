@@ -1,0 +1,17 @@
+apiVersion: v2
+name: platform-alloy
+description: Grafana Alloy agents - node log collection (DaemonSet) and the OTLP/Faro gateway (Deployment).
+type: application
+version: 0.1.0
+dependencies:
+  - name: alloy
+    alias: alloy-node
+    version: 1.16.0
+    repository: https://grafana.github.io/helm-charts
+  - name: alloy
+    alias: alloy-gateway
+    version: 1.16.0
+    repository: https://grafana.github.io/helm-charts
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

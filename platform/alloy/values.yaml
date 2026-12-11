@@ -1,0 +1,374 @@
+# Grafana Alloy, two releases of the same chart (docs/observability.md):
+#
+# - alloy-node (DaemonSet, every node): pod logs from /var/log/pods and the
+#   node's systemd journal (k3s, kernel/AppArmor, ssh) -> Loki.
+# - alloy-gateway (Deployment, webwizards-lab-2): OTLP from apps and Envoy
+#   (traces -> Tempo, logs -> Loki, metrics -> Prometheus), Faro frontend
+#   telemetry (rum.webwizardssoftware.com, rum.webwizards-lab) and Kubernetes
+#   events -> Loki.
+#
+# Alloy config is inline: the chart passes alloy.configMap.content through tpl,
+# so it must not contain "{{".
+
+alloy-node:
+  fullnameOverride: alloy-node
+  crds:
+    create: false
+  controller:
+    type: daemonset
+    # Runs on every node, including tainted ones.
+    tolerations:
+      - operator: Exists
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "12345"
+  # Only what pod discovery needs (the chart default also grants cluster-wide
+  # read on Secrets and ConfigMaps).
+  rbac:
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list", "watch"]
+    clusterRules:
+      - apiGroups: [""]
+        resources: ["nodes"]
+        verbs: ["get", "list", "watch"]
+  alloy:
+    enableReporting: false
+    # /var/log holds /var/log/pods (container logs) and /var/log/journal.
+    mounts:
+      varlog: true
+    # The journal is root:systemd-journal 0640.
+    securityContext:
+      runAsUser: 0
+      runAsGroup: 0
+      readOnlyRootFilesystem: false
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+        add: ["DAC_READ_SEARCH"]
+    extraEnv:
+      - name: NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+    configMap:
+      content: |
+        // Pods scheduled on this node.
+        discovery.kubernetes "pods" {
+          role = "pod"
+          selectors {
+            role  = "pod"
+            field = "spec.nodeName=" + sys.env("NODE_NAME")
+          }
+        }
+
+        discovery.relabel "pod_logs" {
+          targets = discovery.kubernetes.pods.targets
+          rule {
+            source_labels = ["__meta_kubernetes_namespace"]
+            target_label  = "namespace"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_name"]
+            target_label  = "pod"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_container_name"]
+            target_label  = "container"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_node_name"]
+            target_label  = "node"
+          }
+          // app.kubernetes.io/name, falling back to the app label.
+          rule {
+            source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_label_app"]
+            separator     = ";"
+            regex         = "^;*([^;]+)(;.*)?$"
+            target_label  = "app"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+            separator     = "/"
+            target_label  = "__path__"
+            replacement   = "/var/log/pods/*$1/*.log"
+          }
+        }
+
+        local.file_match "pod_logs" {
+          path_targets = discovery.relabel.pod_logs.output
+        }
+
+        loki.source.file "pod_logs" {
+          targets    = local.file_match.pod_logs.targets
+          forward_to = [loki.process.pod_logs.receiver]
+        }
+
+        loki.process "pod_logs" {
+          // containerd log format: timestamp, stream, flags, message.
+          stage.cri {}
+          // JSON logs (slog, Envoy access logs): keep trace_id as structured
+          // metadata (high cardinality, not a label) and level as a label.
+          // Non-JSON lines pass through unchanged.
+          stage.json {
+            expressions = {
+              trace_id = "trace_id",
+              level    = "level",
+            }
+          }
+          stage.structured_metadata {
+            values = {
+              trace_id = "",
+            }
+          }
+          stage.labels {
+            values = {
+              level = "",
+            }
+          }
+          forward_to = [loki.write.default.receiver]
+        }
+
+        // The node's systemd journal, limited to k3s, k3s-agent, ssh, journald
+        // and kernel messages (including AppArmor denials, #117).
+        loki.relabel "journal" {
+          forward_to = []
+          rule {
+            source_labels = ["__journal__systemd_unit"]
+            target_label  = "unit"
+          }
+          rule {
+            source_labels = ["__journal_syslog_identifier"]
+            target_label  = "syslog_identifier"
+          }
+          rule {
+            source_labels = ["__journal_priority_keyword"]
+            target_label  = "level"
+          }
+          rule {
+            source_labels = ["__journal__systemd_unit", "__journal_syslog_identifier", "__journal__transport"]
+            separator     = ";"
+            regex         = "(k3s|k3s-agent|ssh|sshd|systemd-journald)(\\.service)?;.*;.*|.*;(k3s|k3s-agent|ssh|sshd|systemd-journald);.*|.*;.*;kernel"
+            action        = "keep"
+          }
+        }
+
+        loki.source.journal "node" {
+          path          = "/var/log/journal"
+          max_age       = "12h"
+          relabel_rules = loki.relabel.journal.rules
+          labels        = {
+            job  = "node-journal",
+            node = sys.env("NODE_NAME"),
+          }
+          forward_to = [loki.write.default.receiver]
+        }
+
+        loki.write "default" {
+          endpoint {
+            url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+          }
+          external_labels = {
+            cluster = "webwizards-lab",
+          }
+        }
+
+alloy-gateway:
+  fullnameOverride: alloy-gateway
+  crds:
+    create: false
+  controller:
+    type: deployment
+    replicas: 1
+    nodeSelector:
+      webwizardssoftware.com/observability: "true"
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "12345"
+  # k8sattributes (pods, namespaces, replicasets, nodes) and Kubernetes events.
+  rbac:
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "namespaces", "events"]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["apps"]
+        resources: ["replicasets"]
+        verbs: ["get", "list", "watch"]
+    clusterRules:
+      - apiGroups: [""]
+        resources: ["nodes"]
+        verbs: ["get", "list", "watch"]
+  alloy:
+    enableReporting: false
+    extraPorts:
+      - name: otlp-grpc
+        port: 4317
+        targetPort: 4317
+        protocol: TCP
+        appProtocol: grpc
+      - name: otlp-http
+        port: 4318
+        targetPort: 4318
+        protocol: TCP
+      - name: faro
+        port: 12347
+        targetPort: 12347
+        protocol: TCP
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    configMap:
+      content: |
+        // OTLP from apps (OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy-gateway.monitoring:4318)
+        // and Envoy (traces, gRPC 4317).
+        otelcol.receiver.otlp "default" {
+          grpc {
+            endpoint = "0.0.0.0:4317"
+          }
+          http {
+            endpoint = "0.0.0.0:4318"
+          }
+          output {
+            metrics = [otelcol.processor.k8sattributes.default.input]
+            logs    = [otelcol.processor.k8sattributes.default.input]
+            traces  = [otelcol.processor.k8sattributes.default.input]
+          }
+        }
+
+        // Adds k8s.namespace.name, k8s.pod.name, k8s.deployment.name and
+        // k8s.node.name, matched on the sending pod's IP.
+        otelcol.processor.k8sattributes "default" {
+          extract {
+            metadata = [
+              "k8s.namespace.name",
+              "k8s.pod.name",
+              "k8s.deployment.name",
+              "k8s.node.name",
+            ]
+          }
+          output {
+            metrics = [otelcol.processor.batch.default.input]
+            logs    = [otelcol.processor.batch.default.input]
+            traces  = [otelcol.processor.batch.default.input]
+          }
+        }
+
+        otelcol.processor.batch "default" {
+          output {
+            metrics = [otelcol.exporter.otlphttp.prometheus.input]
+            logs    = [otelcol.exporter.otlphttp.loki.input]
+            traces  = [otelcol.exporter.otlp.tempo.input]
+          }
+        }
+
+        otelcol.exporter.otlp "tempo" {
+          client {
+            endpoint = "tempo.monitoring.svc.cluster.local:4317"
+            tls {
+              insecure = true
+            }
+          }
+        }
+
+        otelcol.exporter.otlphttp "loki" {
+          client {
+            endpoint = "http://loki.monitoring.svc.cluster.local:3100/otlp"
+          }
+        }
+
+        // Prometheus' OTLP receiver (--web.enable-otlp-receiver).
+        otelcol.exporter.otlphttp "prometheus" {
+          client {
+            endpoint = "http://prometheus-server.monitoring.svc.cluster.local/api/v1/otlp"
+          }
+        }
+
+        // Faro web SDK (rum.webwizardssoftware.com, rum.webwizards-lab). The
+        // SDK sets app.environment (prod, preview, lan) from the page host.
+        faro.receiver "default" {
+          server {
+            listen_address           = "0.0.0.0"
+            listen_port              = 12347
+            max_allowed_payload_size = "512KiB"
+            cors_allowed_origins     = [
+              "https://webwizardssoftware.com",
+              "https://*.webwizardssoftware.com",
+              "https://jacoblpotter.me",
+              "https://*.jacoblpotter.me",
+              "http://*.webwizards-lab",
+            ]
+          }
+          output {
+            logs   = [loki.process.faro.receiver]
+            traces = [otelcol.processor.batch.default.input]
+          }
+        }
+
+        // Faro log lines are logfmt; index app, environment and kind.
+        loki.process "faro" {
+          stage.logfmt {
+            mapping = {
+              kind            = "",
+              app_name        = "",
+              app_environment = "",
+            }
+          }
+          stage.labels {
+            values = {
+              kind            = "",
+              app_name        = "",
+              app_environment = "",
+            }
+          }
+          stage.static_labels {
+            values = {
+              job = "faro",
+            }
+          }
+          forward_to = [loki.write.default.receiver]
+        }
+
+        // Kubernetes events (one gateway replica, so each event once).
+        loki.source.kubernetes_events "cluster" {
+          job_name   = "kubernetes-events"
+          log_format = "logfmt"
+          forward_to = [loki.write.default.receiver]
+        }
+
+        loki.write "default" {
+          endpoint {
+            url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+          }
+          external_labels = {
+            cluster = "webwizards-lab",
+          }
+        }
+
+# Public and LAN host for the Faro SDK. *.webwizardssoftware.com is covered by
+# the wildcard certificate and the wildcard DNS record.
+routes:
+  backend:
+    name: alloy-gateway
+    port: 12347
+  public:
+    hosts:
+      - rum.webwizardssoftware.com
+  lan:
+    hosts:
+      - rum.webwizards-lab
+
+# Per client IP, per route (Envoy sees the real client IP: the Gateway Service
+# uses externalTrafficPolicy Local). Faro batches, so a page view sends a few
+# requests at most.
+rumRateLimit:
+  requestsPerMinute: 120

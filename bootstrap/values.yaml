@@ -91,6 +91,12 @@ applications:
     namespace: monitoring
     syncWave: 0
 
+  # Log, OTLP and Faro collection (node DaemonSet + gateway).
+  - name: alloy
+    path: platform/alloy
+    namespace: monitoring
+    syncWave: 0
+
   - name: poke-db-prod
     path: apps/poke-db
     namespace: poke-db
