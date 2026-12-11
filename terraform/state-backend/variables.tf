@@ -13,11 +13,11 @@ variable "aws_account_id" {
 variable "noncurrent_version_retention_days" {
   description = "Days a superseded state version is kept before S3 may expire it. The newest noncurrent_versions_kept versions of each key are kept regardless."
   type        = number
-  default     = 365
+  default     = 90
 }
 
 variable "noncurrent_versions_kept" {
   description = "Number of most recent noncurrent versions of each key that never expire."
   type        = number
-  default     = 100
+  default     = 10
 }

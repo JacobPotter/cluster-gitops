@@ -26,7 +26,7 @@ Each `backend "s3"` block hardcodes `bucket`, `key`, `region` and `profile = "dn
 | Setting | Value | Why |
 |---|---|---|
 | Versioning | Enabled | Every state write keeps the previous version (see [Recover a previous state version](#recover-a-previous-state-version)). |
-| Noncurrent versions | Kept at least 365 days, and the newest 100 per key never expire | State files are at most a few hundred KB, so a year of history costs cents. The 100-version floor means a stack that is rarely touched never loses its recent history to age alone. |
+| Noncurrent versions | Kept at least 90 days, and the newest 10 per key never expire | Trimmed to keep storage minimal. 90 days covers noticing and undoing a bad apply, and the 10-version floor means a stack that is rarely touched never loses its recent history to age alone. |
 | Incomplete multipart uploads | Aborted after 7 days | Housekeeping. |
 | Encryption | SSE-S3 (`AES256`), and `encrypt = true` in every backend | Free and automatic. SSE-KMS would add a monthly key charge and a key policy to maintain. It would only protect against principals in this single-operator account who can already read the bucket. |
 | Block Public Access | All four on | |
