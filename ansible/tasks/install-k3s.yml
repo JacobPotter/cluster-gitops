@@ -46,9 +46,28 @@
          if k3s_existing_config.content is defined else ansible_facts['hostname'] }}
   when: k3s_binary.stat.exists
 
+# k3s always writes server/token; agent-token links to it unless a separate
+# agent token is set. node-token (older releases, quick-start docs) may not exist.
+- name: Find the join token on the server
+  ansible.builtin.stat:
+    path: "/var/lib/rancher/k3s/server/{{ item }}"
+  loop: [agent-token, token, node-token]
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_token_files
+  when: k3s_role == 'agent'
+
+- name: Check a join token exists
+  ansible.builtin.assert:
+    that: k3s_token_files.results | selectattr('stat.exists') | list | length > 0
+    fail_msg: >-
+      No join token under /var/lib/rancher/k3s/server on {{ k3s_server_host }}
+      (looked for agent-token, token, node-token). Is the k3s server running?
+    quiet: true
+  when: k3s_role == 'agent'
+
 - name: Read the join token from the server
   ansible.builtin.slurp:
-    src: /var/lib/rancher/k3s/server/node-token
+    src: "{{ (k3s_token_files.results | selectattr('stat.exists') | first).stat.path }}"
   delegate_to: "{{ k3s_server_host }}"
   register: k3s_token
   no_log: true
