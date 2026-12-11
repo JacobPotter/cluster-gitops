@@ -136,8 +136,8 @@ alloy-node:
           forward_to = [loki.write.default.receiver]
         }
 
-        // The node's systemd journal: k3s, the kernel (AppArmor denials,
-        // #117), ssh, journald and the rest of the host.
+        // The node's systemd journal, limited to k3s, k3s-agent, ssh, journald
+        // and kernel messages (including AppArmor denials, #117).
         loki.relabel "journal" {
           forward_to = []
           rule {
@@ -151,6 +151,12 @@ alloy-node:
           rule {
             source_labels = ["__journal_priority_keyword"]
             target_label  = "level"
+          }
+          rule {
+            source_labels = ["__journal__systemd_unit", "__journal_syslog_identifier", "__journal__transport"]
+            separator     = ";"
+            regex         = "(k3s|k3s-agent|ssh|sshd|systemd-journald)(\\.service)?;.*;.*|.*;(k3s|k3s-agent|ssh|sshd|systemd-journald);.*|.*;.*;kernel"
+            action        = "keep"
           }
         }
 
