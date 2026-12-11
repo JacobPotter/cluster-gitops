@@ -49,6 +49,9 @@ loki:
 
   singleBinary:
     replicas: 1
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "3100"
     persistence:
       enabled: true
       size: 40Gi

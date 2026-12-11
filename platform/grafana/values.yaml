@@ -164,6 +164,246 @@ grafana:
                 description: "Check it with: kubectl -n wwsd-site get pods"
               notification_settings:
                 receiver: slack
+    platform-rules.yaml:
+      apiVersion: 1
+      groups:
+        - orgId: 1
+          name: platform
+          folder: Platform
+          interval: 1m
+          rules:
+            - uid: node-disk-low
+              title: Node disk almost full
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      min by (instance, mountpoint) (node_filesystem_avail_bytes{mountpoint=~"/|/home", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint=~"/|/home", fstype!~"tmpfs|overlay"})
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: lt, params: [0.15]}
+              for: 10m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: A node's / or /home has less than 15% free.
+                description: >-
+                  The kubelet evicts pods at 5% free on /, and nothing watches /home (Postgres volumes). See #118 and docs/node-placement.md.
+              notification_settings:
+                receiver: slack
+            - uid: pod-crash-looping
+              title: Pod is crash-looping
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      max by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m]))
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [3]}
+              for: 0s
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: A container restarted more than 3 times in 15 minutes.
+                description: >-
+                  Check kubectl -n <namespace> describe pod <pod> and its logs in Grafana (Loki, namespace and pod labels).
+              notification_settings:
+                receiver: slack
+            - uid: pod-not-ready
+              title: Pod not ready for 10 minutes
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      sum by (namespace, pod) (kube_pod_status_ready{condition="false"} * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase=~"Running|Pending"}) == 1))
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 10m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: A running or pending pod has not been ready for 10 minutes.
+                description: >-
+                  Check kubectl -n <namespace> describe pod <pod> (scheduling, probes, image pulls).
+              notification_settings:
+                receiver: slack
+            - uid: scrape-target-down
+              title: Metrics target down
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      sum by (job, namespace, pod, instance) (up{job!="kubernetes-services"} == 0)
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 10m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: Prometheus could not scrape a target for 10 minutes.
+                description: >-
+                  The service is down or its metrics endpoint moved. Check the target in Prometheus (Status, Targets).
+              notification_settings:
+                receiver: slack
+            - uid: telemetry-dropped
+              title: Logs or traces are being dropped
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      sum(rate(loki_discarded_samples_total[10m])) + sum(rate(tempo_discarded_spans_total[10m]) or vector(0))
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 15m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: Loki or Tempo is rejecting data (limits, out-of-order or too old).
+                description: >-
+                  Check the loki and tempo logs in Grafana. Common causes: rate limits, old timestamps, oversized lines or traces.
+              notification_settings:
+                receiver: slack
+            - uid: cnpg-replication-lag
+              title: Postgres replica is lagging
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      max by (namespace, pod) (cnpg_pg_replication_lag)
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [30]}
+              for: 5m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: A CloudNativePG replica is more than 30 seconds behind the primary.
+                description: >-
+                  kubectl -n <namespace> get cluster postgres; check the replica's logs and node disk.
+              notification_settings:
+                receiver: slack
+            - uid: certificate-expiring
+              title: TLS certificate expires within 14 days
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 3600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds - time())
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: lt, params: [1209600]}
+              for: 1h
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: cert-manager has not renewed a certificate that expires within 14 days.
+                description: >-
+                  kubectl get certificate,certificaterequest,order,challenge -A; renewal normally happens 30 days before expiry (docs/route53-cutover.md).
+              notification_settings:
+                receiver: slack
+            - uid: poke-db-dlq
+              title: New PokeDB ingestion tasks failed
+              condition: alert
+              data:
+                - refId: query
+                  relativeTimeRange: {from: 600, to: 0}
+                  datasourceUid: prometheus
+                  model:
+                    refId: query
+                    instant: true
+                    expr: >-
+                      max(poke_task_dlq_length) - max(poke_task_dlq_length offset 30m)
+                - refId: alert
+                  datasourceUid: __expr__
+                  model:
+                    refId: alert
+                    type: threshold
+                    expression: query
+                    conditions:
+                      - evaluator: {type: gt, params: [0]}
+              for: 10m
+              noDataState: OK
+              execErrState: Error
+              annotations:
+                summary: More tasks landed in the poke-db dead-letter stream in the last 30 minutes.
+                description: >-
+                  Inspect with the queue-admin tool in the poke-db repo (api/cmd/queue-admin) and the worker logs in Grafana.
+              notification_settings:
+                receiver: slack
   dashboardProviders:
     dashboardproviders.yaml:
       apiVersion: 1
@@ -184,6 +424,22 @@ grafana:
           editable: true
           options:
             path: /var/lib/grafana/dashboards/poke-db
+        - name: platform
+          orgId: 1
+          folder: Platform
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/platform
+        - name: observability
+          orgId: 1
+          folder: Observability
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/observability
   dashboards:
     default:
       node-exporter-full:
@@ -227,8 +483,49 @@ grafana:
             value: prometheus
           - name: VAR_BLOCKY_URL
             value: 'http:\/\/localhost:4000'
+    # Platform services (grafana.com IDs verified 2026-12-11).
+    platform:
+      envoy-gateway:
+        gnetId: 24460
+        revision: 1
+      cloudnative-pg:
+        gnetId: 20417
+        revision: 5
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+          - name: DS_EXPRESSION
+            value: __expr__
+      argocd:
+        gnetId: 14584
+        revision: 1
+      vault:
+        gnetId: 12904
+        revision: 2
+        datasource:
+          - name: DS_PROMXY
+            value: prometheus
+      cert-manager:
+        gnetId: 20842
+        revision: 3
+      minio:
+        gnetId: 12563
+        revision: 5
+        datasource:
+          - name: DS_PROMETHEUS
+            value: prometheus
+      kubernetes-events:
+        gnetId: 23100
+        revision: 5
+      logs-app:
+        gnetId: 13639
+        revision: 2
+        datasource:
+          - name: DS_LOKI
+            value: loki
   dashboardsConfigMaps:
     poke-db: grafana-poke-db-dashboard
+    observability: grafana-observability-dashboards
 
 routes:
   backend:
