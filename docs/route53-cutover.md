@@ -238,7 +238,7 @@ Prerequisites: the primary zone is cut over (§3), the personal domain is regist
 
 Once the certificate is enabled:
 
-- HTTP → HTTPS (301) for `httpsRedirectHosts` plus `certificate.httpsRedirectHosts` (`*.poke-db.webwizardssoftware.com`, `jacoblpotter.me`, `www.jacoblpotter.me`). LAN hosts (`*.pttr-dev-lab`) stay on HTTP.
+- HTTP → HTTPS (301) for `httpsRedirectHosts` plus `certificate.httpsRedirectHosts` (`*.poke-db.webwizardssoftware.com`, `jacoblpotter.me`, `www.jacoblpotter.me`). LAN hosts (`*.webwizards-lab`) stay on HTTP.
 - The portfolio answers only on `jacoblpotter.me`; `www.jacoblpotter.me` returns a 301 to the apex with the path kept (`hostRedirects` in `apps/portfolio/values.yaml`). `portfolio.webwizardssoftware.com` is no longer routed. Keep the personal domain the same in the gateway values, the portfolio values and `personal_domain`.
 
 Read-only checks:

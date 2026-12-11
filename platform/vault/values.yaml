@@ -47,4 +47,4 @@ routes:
     port: 8200
   lan:
     hosts:
-      - vault.pttr-dev-lab
+      - vault.webwizards-lab

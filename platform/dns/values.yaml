@@ -32,6 +32,18 @@ blocky:
     prometheus:
       enable: true
       path: /metrics
+    # LAN host records for the cluster nodes (the router cannot serve local
+    # names). home.arpa (RFC 8375) is separate from the k8sGateway.domain zone,
+    # so these never compete with the conditional mapping below. A mapping also
+    # answers every subdomain. Keep in sync with ansible/inventory/hosts.yml and
+    # the router's DHCP reservations. Nodes themselves never resolve through
+    # Blocky (see README, LAN DNS).
+    customDNS:
+      customTTL: 1h
+      filterUnmappedTypes: true
+      mapping:
+        webwizards-lab-1.home.arpa: 192.168.0.213
+        webwizards-lab-2.home.arpa: 192.168.0.49
     # conditional.mapping for k8sGateway.domain is added by the template and
     # points at the k8s-gateway Service in the release namespace.
 
@@ -42,7 +54,7 @@ k8sGateway:
     repository: ghcr.io/k8s-gateway/k8s_gateway
     tag: 1.8.2
   # Zone answered from HTTPRoute hostnames; Blocky forwards it to k8s-gateway.
-  domain: pttr-dev-lab
+  domain: webwizards-lab
   ttl: 60
 
 # Route53 DDNS (replaces DuckDNS): every 5 minutes, UPSERT the apex A record of

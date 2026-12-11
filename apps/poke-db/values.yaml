@@ -149,11 +149,11 @@ routes:
     port: 80
   public:
     hosts:
-      - poke-db.pttr-dev-lab
+      - poke-db.webwizards-lab
       - poke-db.webwizardssoftware.com
   lan:
     hosts:
-      - poke-db.pttr-dev-lab
+      - poke-db.webwizards-lab
 
 vault:
   authName: poke-db-auth

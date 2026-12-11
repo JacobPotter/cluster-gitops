@@ -1,7 +1,7 @@
 # One preview environment per open PR labelled "preview" in JacobPotter/poke-db.
 # Each gets namespace poke-db-pr-<N>, its own Postgres, and PR-specific
 # images (pr-<N>) published by CI, and assets under previews/pr-<N>/ in the
-# shared poke-assets MinIO bucket. Routes are exposed at http://pr-<N>.poke-db.pttr-dev-lab and
+# shared poke-assets MinIO bucket. Routes are exposed at http://pr-<N>.poke-db.webwizards-lab and
 # http://pr-<N>.poke-db.webwizardssoftware.com (HTTP until the cert-manager
 # certificate covering *.poke-db is enabled; then HTTPS with a redirect, see
 # apps/poke-db/values-preview.yaml and platform/gateway/values.yaml).
