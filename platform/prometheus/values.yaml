@@ -28,6 +28,86 @@ prometheus:
         memory: 1Gi
       limits:
         memory: 4Gi
+  # Targets that prometheus.io annotations can't describe (docs/observability.md).
+  # Everything else is scraped through annotations on pods and Services.
+  extraScrapeConfigs: |
+    # Argo CD is installed outside these charts; every metrics Service names
+    # its port "metrics".
+    - job_name: argocd
+      kubernetes_sd_configs:
+        - role: endpoints
+          namespaces:
+            names: [argocd]
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_endpoint_port_name]
+          regex: metrics
+          action: keep
+        - source_labels: [__meta_kubernetes_namespace]
+          target_label: namespace
+        - source_labels: [__meta_kubernetes_service_name]
+          target_label: service
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: pod
+
+    # CloudNativePG instances (built-in exporter on port "metrics", 9187), in
+    # prod and preview namespaces.
+    - job_name: cnpg
+      kubernetes_sd_configs:
+        - role: pod
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole]
+          regex: instance
+          action: keep
+        - source_labels: [__meta_kubernetes_pod_container_port_name]
+          regex: metrics
+          action: keep
+        - source_labels: [__meta_kubernetes_namespace]
+          target_label: namespace
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: pod
+        - source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+          target_label: cnpg_cluster
+
+    # Vault needs ?format=prometheus, which annotations can't express. The
+    # listener allows unauthenticated metrics (platform/vault/values.yaml).
+    - job_name: vault
+      metrics_path: /v1/sys/metrics
+      params:
+        format: [prometheus]
+      kubernetes_sd_configs:
+        - role: pod
+          namespaces:
+            names: [vault]
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_component]
+          regex: vault;server
+          action: keep
+        - source_labels: [__meta_kubernetes_pod_container_port_name]
+          regex: http
+          action: keep
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: pod
+
+    # MetalLB serves metrics over HTTPS behind kube-rbac-proxy; the Prometheus
+    # ServiceAccount may GET /metrics (chart ClusterRole).
+    - job_name: metallb
+      scheme: https
+      tls_config:
+        insecure_skip_verify: true
+      authorization:
+        credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      kubernetes_sd_configs:
+        - role: pod
+          namespaces:
+            names: [metallb-system]
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_container_port_name]
+          regex: metricshttps
+          action: keep
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: pod
+        - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+          target_label: component
   alertmanager:
     enabled: false
   prometheus-pushgateway:

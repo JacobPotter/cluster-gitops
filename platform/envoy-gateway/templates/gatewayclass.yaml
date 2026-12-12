@@ -4,3 +4,9 @@ metadata:
   name: {{ .Values.gatewayClassName }}
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  # Proxy telemetry (templates/envoyproxy.yaml). Changing it redeploys Envoy.
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: {{ .Values.envoyProxy.name }}
+    namespace: {{ .Release.Namespace }}

@@ -1,0 +1,23 @@
+{{- /*
+Lets the EnvoyProxy in the Envoy Gateway namespace send its OpenTelemetry
+traces to the alloy-gateway Service here (platform/envoy-gateway,
+templates/envoyproxy.yaml). Cross-namespace backendRefs need a ReferenceGrant
+in the target namespace.
+*/ -}}
+{{- with .Values.envoyTracing }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: envoy-proxy-tracing
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "envoy-proxy-tracing") | nindent 4 }}
+spec:
+  from:
+    - group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      namespace: {{ .fromNamespace }}
+  to:
+    - group: ""
+      kind: Service
+      name: {{ .service }}
+{{- end }}
