@@ -32,7 +32,8 @@ prometheus:
   # Everything else is scraped through annotations on pods and Services.
   extraScrapeConfigs: |
     # Argo CD is installed outside these charts; every metrics Service names
-    # its port "metrics".
+    # its port "metrics". Dex is skipped: it isn't configured (no dex.config),
+    # so it never opens its metrics port.
     - job_name: argocd
       kubernetes_sd_configs:
         - role: endpoints
@@ -42,6 +43,9 @@ prometheus:
         - source_labels: [__meta_kubernetes_endpoint_port_name]
           regex: metrics
           action: keep
+        - source_labels: [__meta_kubernetes_service_name]
+          regex: argocd-dex-server
+          action: drop
         - source_labels: [__meta_kubernetes_namespace]
           target_label: namespace
         - source_labels: [__meta_kubernetes_service_name]

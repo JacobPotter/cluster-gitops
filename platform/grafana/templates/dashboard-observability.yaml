@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-observability-dashboards
+  labels:
+    grafana_dashboard: "1"
+data:
+  frontend-faro.json: |-
+    {{- .Files.Get "dashboards/frontend-faro.json" | nindent 4 }}
+  services-red.json: |-
+    {{- .Files.Get "dashboards/services-red.json" | nindent 4 }}
