@@ -326,7 +326,7 @@ gantt
     DS P4 - AI & Ingest Microservices + BFF     :ds4b, after ds4a, 5d
     IaC P3 - ACME DNS-01 & Wildcard TLS         :p3b, after p3a, 4d
     IaC P5 - GitHub Actions Secrets & Webhooks  :p5a, after p3b, 4d
-    DS P5 - OpenTelemetry & Jaeger Tracing      :ds5a, after ds4b, 4d
+    DS P5 - OpenTelemetry & Tempo Tracing      :ds5a, after ds4b, 4d
     DS P5 - Prometheus Metrics & Resiliency     :ds5b, after ds5a, 4d
     
     section Stage 4: Cloud Portability
