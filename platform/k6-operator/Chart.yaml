@@ -1,0 +1,9 @@
+apiVersion: v2
+name: platform-k6-operator
+description: Grafana k6 Operator for running distributed k6 load tests as TestRun resources.
+type: application
+version: 0.1.0
+dependencies:
+  - name: k6-operator
+    version: 4.8.0
+    repository: https://grafana.github.io/helm-charts
