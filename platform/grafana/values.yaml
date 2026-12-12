@@ -299,7 +299,7 @@ grafana:
                     refId: query
                     instant: true
                     expr: >-
-                      sum(rate(loki_discarded_samples_total[10m])) + sum(rate(tempo_discarded_spans_total[10m]) or vector(0))
+                      (sum(rate(loki_discarded_samples_total[10m])) or vector(0)) + (sum(rate(tempo_discarded_spans_total[10m])) or vector(0))
                 - refId: alert
                   datasourceUid: __expr__
                   model:
