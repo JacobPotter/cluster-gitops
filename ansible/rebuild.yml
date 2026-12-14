@@ -6,8 +6,8 @@
 # under postgres_storage_path survive, unused; see ansible/README.md.
 # To add a node without a wipe, use join-agent.yml.
 #
-#   ansible-playbook rebuild.yml -K --ask-vault-pass                    # full rebuild
-#   ansible-playbook rebuild.yml -K --ask-vault-pass --skip-tags k3s    # re-run day-0 only
+#   ansible-playbook rebuild.yml --ask-vault-pass                    # full rebuild
+#   ansible-playbook rebuild.yml --ask-vault-pass --skip-tags k3s    # re-run day-0 only
 #
 # See ansible/README.md.
 
