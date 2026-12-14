@@ -42,3 +42,6 @@ spec:
                 name: api-config
             - secretRef:
                 name: api-secret
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: poke-db-dispatcher

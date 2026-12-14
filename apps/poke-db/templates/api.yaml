@@ -36,6 +36,8 @@ env:
         name: api-config
         key: {{ $key }}
   {{- end }}
+  - name: OTEL_SERVICE_NAME
+    value: poke-db-api
   - name: DB_PASSWORD
     valueFrom:
       secretKeyRef:

@@ -38,6 +38,9 @@ spec:
               envFrom:
                 - configMapRef:
                     name: api-config
+              env:
+                - name: OTEL_SERVICE_NAME
+                  value: poke-db-dispatcher
               {{- with .Values.dispatcher.resources }}
               resources:
                 {{- toYaml . | nindent 16 }}

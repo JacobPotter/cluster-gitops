@@ -40,6 +40,10 @@ contact:
     SMTP_TIMEOUT: 10s
     # k3s default pod network: Envoy's X-Forwarded-For is trusted from here.
     TRUSTED_PROXIES: 10.42.0.0/16
+    # OpenTelemetry traces to Alloy (platform/alloy). See docs/observability.md.
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy-gateway.monitoring:4318
+    OTEL_SERVICE_NAME: wwsd-contact
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment=prod
   # Gateway limit for /api/contact: up to 10s to read the request, then
   # SMTP_TIMEOUT, plus a margin.
   requestTimeout: 25s
