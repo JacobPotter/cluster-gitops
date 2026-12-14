@@ -310,6 +310,68 @@
           above), so the file was removed. Check rsyslog with `rsyslogd -N1` and
           `systemctl status rsyslog`.
 
+# Docker on a node (lab-1's own dev builds, not k3s) never prunes images, and
+# keeps build cache up to 10% of the disk; together they reached 4 GB of /.
+# A daily timer removes unused images and build cache older than
+# docker_prune_until, then caps the build cache. Containers and volumes are
+# never pruned. Skipped on nodes without Docker.
+- name: Check for Docker
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: prepare_docker_bin
+
+- name: Prune Docker images and build cache on a timer
+  when: prepare_docker_bin.stat.exists
+  block:
+    - name: Install the Docker prune service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker-prune.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (prepare-node.yml).
+          [Unit]
+          Description=Prune unused Docker images and build cache
+          Requires=docker.service
+          After=docker.service
+
+          [Service]
+          Type=oneshot
+          # until: images created, and build cache last used, more than
+          # docker_prune_until ago. Images used by any container are kept.
+          ExecStart=/usr/bin/docker image prune --all --force --filter until={{ docker_prune_until }}
+          ExecStart=/usr/bin/docker builder prune --all --force --filter until={{ docker_prune_until }}
+          ExecStart=/usr/bin/docker builder prune --all --force --max-used-space {{ docker_build_cache_max }}
+      register: prepare_docker_prune_service
+
+    - name: Install the Docker prune timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/docker-prune.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (prepare-node.yml).
+          [Unit]
+          Description=Daily Docker image and build cache prune
+
+          [Timer]
+          OnCalendar=daily
+          RandomizedDelaySec=1h
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+      register: prepare_docker_prune_timer
+
+    - name: Enable the Docker prune timer
+      ansible.builtin.systemd_service:
+        name: docker-prune.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ prepare_docker_prune_service is changed or prepare_docker_prune_timer is changed }}"
+
 # Mode matches what the provisioner's setup script sets. Old volume directories
 # are left in place on purpose; see ansible/README.md.
 - name: Create the Postgres volume directory
