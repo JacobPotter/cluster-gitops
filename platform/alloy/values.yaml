@@ -168,6 +168,18 @@ alloy-node:
             job  = "node-journal",
             node = sys.env("NODE_NAME"),
           }
+          forward_to = [loki.process.journal.receiver]
+        }
+
+        // AppArmor logs apparmor="AUDIT" (change_onexec ... converted to
+        // stacking) on every exec inside a container: about half of the kernel
+        // lines on the server, and pure noise. apparmor="DENIED" lines are kept
+        // for #117.
+        loki.process "journal" {
+          stage.drop {
+            expression          = "apparmor=\"AUDIT\""
+            drop_counter_reason = "apparmor_audit"
+          }
           forward_to = [loki.write.default.receiver]
         }
 
