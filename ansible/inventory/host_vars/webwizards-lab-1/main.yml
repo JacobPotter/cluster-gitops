@@ -10,6 +10,30 @@ node_hostname: webwizards-lab-1
 # After a rebuild, delete this line. join-agent.yml fails until you do.
 k3s_node_name: potter-dev-lab
 
+# Static address and DNS, so the node never depends on DHCP. Nameservers are the
+# router and a public resolver, never Blocky: Blocky runs on this node, and the
+# router's DHCP hands out Blocky first (README, LAN DNS).
+# The live node also has /etc/resolv.conf hand-pinned to 8.8.8.8 with the
+# immutable flag, which NetworkManager cannot overwrite and Ansible leaves
+# alone. Never delete the file. Clearing the flag is optional and only safe
+# AFTER this config is applied and `nmcli -f ipv4.ignore-auto-dns connection
+# show "Wired connection 1"` says yes: cleared earlier, the next DHCP renewal
+# writes Blocky into this node's resolver. Then: chattr -i /etc/resolv.conf &&
+# nmcli connection up "Wired connection 1".
+# This node is managed by NetworkManager (connection "Wired connection 1" on
+# eno2), not netplan/networkd, so prepare-node.yml edits that connection in
+# place instead of writing netplan config. Re-activating it drops the link for
+# a few seconds; keep a console on hand the first time.
+node_static_network:
+  manager: networkmanager
+  connection: Wired connection 1
+  interface: eno2
+  address: 192.168.0.213/24
+  gateway: 192.168.0.1
+  nameservers:
+    - 192.168.0.1
+    - 8.8.8.8
+
 # Placement labels (docs/node-placement.md).
 k3s_node_labels:
   webwizardssoftware.com/ollama: "true"

@@ -19,7 +19,8 @@ reconciled from Git by `bootstrap/`.
 - `inventory/hosts.yml` defines the groups: `k3s_server` (exactly one, SQLite), `k3s_agent`, and `k3s_cluster` (both).
 - `inventory/host_vars/<host>/main.yml` holds each node's settings:
   - `node_ip` and `node_hostname`
-  - optional `node_static_network` (netplan) and `root_lv` (grow the root LV)
+  - optional `node_static_network` (netplan by default; `manager: networkmanager` plus `connection:` edits an
+    existing NetworkManager profile instead) and `root_lv` (grow the root LV)
   - `k3s_node_labels` (placement, see `docs/node-placement.md`)
   - `k3s_node_name`, only when it differs from the host name
 - `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), and the networks.
@@ -34,8 +35,9 @@ every node under its host name. After a rebuild, delete `k3s_node_name` from the
 
 Shared task files in `tasks/`, used by both playbooks:
 
-- **`prepare-node.yml`**: hostname and `/etc/hosts`; static netplan config when `node_static_network` is set (the old
-  files move to `/root/*.disabled`, and Ansible reconnects on `node_ip`); root LV growth; `overlay`/`br_netfilter` and
+- **`prepare-node.yml`**: hostname and `/etc/hosts`; static address and DNS when `node_static_network` is set (netplan: the old
+  files move to `/root/*.disabled`; NetworkManager: the named connection is edited in place and re-activated; either
+  way Ansible reconnects on `node_ip`); root LV growth; `overlay`/`br_netfilter` and
   forwarding sysctls; journald capped at `journald_max_use` (#118); `postgres_storage_path`; an NTP sync check.
 - **`firewall.yml`**: only **adds** ufw allow rules, and never enables, disables, resets or changes default policies:
   - SSH from the LAN
