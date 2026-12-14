@@ -1,12 +1,17 @@
 # Creates admin_user (ww-user) on an existing host, so every node can be
-# managed as the same user with one sudo password. Run it once per host that
-# was installed with a different user, connecting as that user:
+# managed as the same user, authorizes your SSH key for it, and (with
+# admin_user_passwordless_sudo) lets it sudo without a password. Run it once per
+# host that was installed with a different user, connecting as that user:
 #
 #   ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
 #
-# Fresh hosts get admin_user from the Ubuntu installer and skip this. The
-# password is set only when the user is created; existing users are untouched.
-# See ansible/README.md.
+# Hosts that already have admin_user (including fresh hosts, which get it from
+# the Ubuntu installer) run it as admin_user to pick up the sudo rule:
+#
+#   ansible-playbook users.yml -K --ask-vault-pass
+#
+# The password is set only when the user is created; existing users keep
+# theirs. Safe to re-run. See ansible/README.md.
 
 - name: Create the admin user
   hosts: k3s_cluster
@@ -39,3 +44,21 @@
         user: "{{ admin_user }}"
         key: "{{ admin_user_ssh_public_key }}"
         state: present
+
+    # Anyone holding a key authorized for admin_user is root on the node.
+    # visudo validates the file first, so a bad rule never locks out sudo.
+    - name: Configure passwordless sudo for {{ admin_user }}
+      ansible.builtin.copy:
+        content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+        dest: /etc/sudoers.d/90-{{ admin_user }}
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+      when: admin_user_passwordless_sudo | bool
+
+    - name: Remove passwordless sudo for {{ admin_user }}
+      ansible.builtin.file:
+        path: /etc/sudoers.d/90-{{ admin_user }}
+        state: absent
+      when: not (admin_user_passwordless_sudo | bool)

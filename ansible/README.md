@@ -7,7 +7,7 @@ reconciled from Git by `bootstrap/`.
 |---|---|---|
 | `join-agent.yml` | No | Add agents to the running cluster, and keep the existing nodes' host config, firewall, k3s config and labels in sync. Safe to re-run. |
 | `rebuild.yml` | **Yes** (`k3s` tag) | Wipe every node and build a fresh cluster (one server, the rest agents), then bootstrap Argo CD and Vault. |
-| `users.yml` | No | Create the admin user (`ww-user`) on a host that was installed with a different user. One time per host. |
+| `users.yml` | No | Create the admin user (`ww-user`) on a host that was installed with a different user, and give it passwordless sudo. Safe to re-run. |
 
 ## Nodes
 
@@ -117,6 +117,20 @@ ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-
 ```
 
 The old user is left untouched.
+
+## Passwordless sudo for the admin user
+
+`users.yml` also writes `/etc/sudoers.d/90-ww-user` (`ww-user ALL=(ALL:ALL) NOPASSWD: ALL`), so anything that can SSH
+in as `ww-user` with an authorized key, such as an agent using your local key, can run `ssh ww-user@<node> sudo …`
+without a password. That makes every authorized key for `ww-user` a root credential on the node. Apply it to hosts
+that already have `ww-user` (the sudo password is needed this one time):
+
+```bash
+ansible-playbook users.yml -K --ask-vault-pass
+```
+
+To remove it, set `admin_user_passwordless_sudo: false` in `inventory/group_vars/all/main.yml` and re-run. With the rule
+in place, `-K` is optional for every playbook.
 
 ## Full rebuild
 
