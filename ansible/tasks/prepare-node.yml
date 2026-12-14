@@ -45,8 +45,81 @@
     state: absent
   loop: "{{ etc_hosts_stale_names }}"
 
-- name: Configure a static address
-  when: node_static_network is defined
+# node_static_network.manager selects the network stack: "netplan" (default,
+# systemd-networkd; the installer's netplan files are moved aside) or
+# "networkmanager" (hosts where NetworkManager owns the NIC; the existing
+# connection profile is edited in place and the netplan files are left alone,
+# because Ubuntu stores NetworkManager's profiles in /etc/netplan/90-NM-*.yaml).
+- name: Configure a static address with NetworkManager
+  when:
+    - node_static_network is defined
+    - node_static_network.manager | default('netplan') == 'networkmanager'
+  block:
+    # state=present on a name that does not exist would create a second profile
+    # for the interface, so the connection must already exist and own it.
+    - name: Read the interface the NetworkManager connection is bound to
+      ansible.builtin.command:
+        argv: [nmcli, --get-values, connection.interface-name, connection, show, "{{ node_static_network.connection }}"]
+      register: prepare_nm_connection
+      changed_when: false
+      check_mode: false
+
+    - name: Check the connection is bound to the configured interface
+      ansible.builtin.assert:
+        that: prepare_nm_connection.stdout | trim == node_static_network.interface
+        fail_msg: >-
+          NetworkManager connection "{{ node_static_network.connection }}" on
+          {{ inventory_hostname }} is bound to "{{ prepare_nm_connection.stdout | trim }}",
+          not {{ node_static_network.interface }}.
+        quiet: true
+
+    # Static address and DNS; ignore-auto-dns keeps DHCP-supplied servers (the
+    # router hands out Blocky) out of the host's resolver. Saved to the profile
+    # only: the connection is re-activated below.
+    - name: Write the static settings to the connection
+      community.general.nmcli:
+        state: present
+        type: ethernet
+        conn_name: "{{ node_static_network.connection }}"
+        ifname: "{{ node_static_network.interface }}"
+        autoconnect: true
+        method4: manual
+        ip4: "{{ node_static_network.address }}"
+        gw4: "{{ node_static_network.gateway }}"
+        dns4: "{{ node_static_network.nameservers }}"
+        dns4_ignore_auto: true
+      register: prepare_nm
+
+    # Re-activating drops the link for a moment, so run it in the background and
+    # reconnect. Skipped in check mode: nothing must touch the network in a dry run.
+    - name: Re-activate the connection
+      ansible.builtin.shell: >-
+        sleep 2 && nmcli connection up {{ node_static_network.connection | quote }}
+      async: 60
+      poll: 0
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - prepare_nm is changed
+
+    - name: Wait for the node after re-activation
+      when:
+        - not ansible_check_mode
+        - prepare_nm is changed
+      block:
+        - name: Connect through node_ip from now on
+          ansible.builtin.set_fact:
+            ansible_host: "{{ node_ip }}"
+
+        - name: Wait for the node on its static address
+          ansible.builtin.wait_for_connection:
+            delay: 5
+            timeout: 120
+
+- name: Configure a static address with netplan
+  when:
+    - node_static_network is defined
+    - node_static_network.manager | default('netplan') == 'netplan'
   block:
     - name: Find the installer's netplan files
       ansible.builtin.find:
