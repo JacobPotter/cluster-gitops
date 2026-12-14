@@ -19,7 +19,9 @@ spec:
             json:
               start_time: "%START_TIME%"
               method: "%REQ(:METHOD)%"
-              x-envoy-origin-path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+              # Original path without the query string, which can carry
+              # personal data; Alloy scrubs it from the trace spans too.
+              x-envoy-origin-path: "%PATH(NQ)%"
               protocol: "%PROTOCOL%"
               response_code: "%RESPONSE_CODE%"
               response_flags: "%RESPONSE_FLAGS%"
