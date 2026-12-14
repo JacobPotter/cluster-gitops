@@ -233,6 +233,25 @@
     - net.bridge.bridge-nf-call-iptables
     - net.bridge.bridge-nf-call-ip6tables
 
+# Ubuntu 26.04 sets kernel.apparmor_restrict_unprivileged_unconfined=1
+# (/usr/lib/sysctl.d/10-apparmor.conf). runc's init is unconfined and has
+# already dropped CAP_MAC_OVERRIDE when it switches to the container's profile,
+# so the kernel converts the switch into a stack: every container process runs
+# as cri-containerd.apparmor.d//&unconfined. That label doesn't match the
+# profile's own "signal peer=cri-containerd.apparmor.d" rule, so processes in
+# the same container can't signal each other (CNPG Postgres fails with
+# "could not signal for checkpoint", frr-k8s can't reload FRR) (#117).
+# 20-apparmor.conf is the override file that 10-apparmor.conf names. The
+# unprivileged user namespace restriction stays on. Containers started before
+# the change keep the stacked label until they restart.
+- name: Let runc switch containers to their AppArmor profile
+  ansible.posix.sysctl:
+    name: kernel.apparmor_restrict_unprivileged_unconfined
+    value: "0"
+    sysctl_file: /etc/sysctl.d/20-apparmor.conf
+    sysctl_set: true
+    reload: true
+
 # Container logs and AppArmor audit messages filled the journal on the server
 # (#117, #118).
 - name: Create the journald drop-in directory
