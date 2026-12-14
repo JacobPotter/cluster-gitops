@@ -57,6 +57,12 @@ postgres_storage_path: /home/k3s-postgres
 # systemd-journald cap on every node (#118).
 journald_max_use: 200M
 
+# Docker prune timer, on nodes that have Docker (prepare-node.yml).
+# Unused images created, and build cache last used, longer ago than this are
+# removed daily; the build cache is then capped at docker_build_cache_max.
+docker_prune_until: 168h
+docker_build_cache_max: 2gb
+
 # /etc/hosts lines naming any of these (as a name or a suffix) are removed from
 # every node. pttr-dev-lab is the LAN zone before the rename to webwizards-lab;
 # the server still mapped it to 127.0.0.1 from the kind era.

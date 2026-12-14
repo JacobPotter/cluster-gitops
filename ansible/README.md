@@ -38,7 +38,7 @@ Shared task files in `tasks/`, used by both playbooks:
 - **`prepare-node.yml`**: hostname and `/etc/hosts`; static address and DNS when `node_static_network` is set (netplan: the old
   files move to `/root/*.disabled`; NetworkManager: the named connection is edited in place and re-activated; either
   way Ansible reconnects on `node_ip`); root LV growth; `overlay`/`br_netfilter` and
-  forwarding sysctls; journald capped at `journald_max_use` (#118); AppArmor audit lines kept out of the rsyslog files (#117); `postgres_storage_path`; an NTP sync check.
+  forwarding sysctls; journald capped at `journald_max_use` (#118); AppArmor audit lines kept out of the rsyslog files (#117); on nodes with Docker, a daily `docker-prune.timer` (unused images and build cache older than `docker_prune_until`, build cache capped at `docker_build_cache_max`; containers and volumes untouched); `postgres_storage_path`; an NTP sync check.
 - **`firewall.yml`**: only **adds** ufw allow rules, and never enables, disables, resets or changes default policies:
   - SSH from the LAN
   - everything from the other k3s nodes (API, kubelet, flannel VXLAN, MetalLB memberlist, node-exporter, etcd later)
