@@ -9,11 +9,11 @@
 # even for --syntax-check, so CI and machines without op would fail.
 #
 # Set ANSIBLE_VAULT_OP_REF to read a different 1Password item, for example:
-#   export ANSIBLE_VAULT_OP_REF='op://Private/cluster-gitops ansible vault/password'
+#   export ANSIBLE_VAULT_OP_REF='op://<vault>/<item>/<field>'
 # Copy the reference from 1Password: field menu -> Copy Secret Reference.
 set -eu
 
-ref="${ANSIBLE_VAULT_OP_REF:-op://Private/cluster-gitops ansible vault/password}"
+ref="${ANSIBLE_VAULT_OP_REF:-op://cluster/ansible-vault/password}"
 
 if ! command -v op >/dev/null 2>&1; then
   echo "ansible-vault-pass: the 1Password CLI (op) is not installed; use --ask-vault-pass instead" >&2

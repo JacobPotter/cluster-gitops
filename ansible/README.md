@@ -81,7 +81,7 @@ export ANSIBLE_VAULT_OP_REF='op://<vault>/<item>/password'   # field menu -> Cop
 ```
 
 Or pass it to one command: `--vault-password-file ../scripts/ansible-vault-pass`. Without `ANSIBLE_VAULT_OP_REF`, the
-script reads `op://Private/cluster-gitops ansible vault/password`. It isn't set in `ansible.cfg`, because Ansible runs
+script reads `op://cluster/ansible-vault/password`. It isn't set in `ansible.cfg`, because Ansible runs
 the password file at startup, even for `--syntax-check`, which would break CI and machines without `op`.
 
 ## Add a fresh server as an agent
