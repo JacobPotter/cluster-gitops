@@ -440,11 +440,11 @@ renders a `Cluster` named `postgres` (PG 16, database `poke` owned by role `poke
 - **Production**: 2 instances, a primary and a streaming replica. CNPG promotes the replica if the primary fails.
   Both run on the single k3s node, so this protects against pod failure, not node or disk loss.
 - **Previews**: 1 instance (`values-preview.yaml`).
-- **AppArmor**: instances run `appArmorProfile: Unconfined` (`postgres.podSecurityContext`) until the node's AppArmor problem
-  is fixed. Without it, the first instance dies in startup with `FATAL could not signal for checkpoint: Permission denied`,
-  and the kernel logs `apparmor="DENIED" operation="signal"`. `vault` and `frr-k8s` show the same denials, so this is
-  node-wide. CNPG doesn't re-add `runAsNonRoot` or `fsGroup` when this field is set, so the values set them explicitly,
-  along with `runAsUser` and `runAsGroup`. Seccomp stays `RuntimeDefault`.
+- **AppArmor**: instances run under the runtime's default profile (`cri-containerd.apparmor.d`) and CNPG's default pod
+  security context. This needs `kernel.apparmor_restrict_unprivileged_unconfined=0` on the node (`ansible/tasks/prepare-node.yml`,
+  #117). Without it, the first instance dies in startup with `FATAL could not signal for checkpoint: Permission denied`.
+  Leave `postgres.podSecurityContext` empty: setting it replaces CNPG's defaults, and the operator doesn't re-add
+  `runAsNonRoot` or `fsGroup`.
 - **Primary restarts**: deleting or restarting the primary can refuse new connections for about 3 minutes. CNPG's smart
   shutdown waits up to `smartShutdownTimeout` (180s by default) while app pools hold sessions open, and in the pre-merge
   test promotion came 3m18s after the request. For planned work, switch over first with `kubectl cnpg promote postgres
