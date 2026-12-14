@@ -21,6 +21,10 @@ api:
     DB_USER: poke
     # Response cache (templates/redis.yaml); workers flush it after each job phase.
     REDIS_ADDR: redis:6379
+    # OpenTelemetry traces to Alloy (platform/alloy), shared by api, worker and
+    # dispatcher; each sets its own OTEL_SERVICE_NAME. See docs/observability.md.
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy-gateway.monitoring:4318
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment=prod
 
 frontend:
   image:

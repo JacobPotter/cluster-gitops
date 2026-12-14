@@ -19,6 +19,8 @@ contact:
     SMTP_TLS_MODE: none
     MAIL_FROM: website@example.com
     MAIL_TO: leads@example.com
+    # Tags the preview's traces (docs/observability.md).
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment=preview
 
 # This role can read only the image pull credentials.
 vault:
