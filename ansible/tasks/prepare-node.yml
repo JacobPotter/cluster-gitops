@@ -260,6 +260,56 @@
     state: restarted
   when: prepare_journald is changed
 
+# rsyslog wrote every AppArmor audit line twice, to /var/log/syslog and
+# /var/log/kern.log, and only rotates weekly (#117). journald keeps them
+# (capped above) and Alloy ships kernel journal lines to Loki, so the files
+# lose nothing. 19- sorts before Ubuntu's 20-ufw.conf and 50-default.conf.
+- name: Check for rsyslog
+  ansible.builtin.stat:
+    path: /etc/rsyslog.d
+  register: prepare_rsyslog_dir
+
+- name: Keep AppArmor audit lines out of the rsyslog files
+  when: prepare_rsyslog_dir.stat.isdir | default(false)
+  block:
+    - name: Drop AppArmor lines in rsyslog
+      ansible.builtin.copy:
+        dest: /etc/rsyslog.d/19-apparmor.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (prepare-node.yml). AppArmor audit lines stay in
+          # the journal and Loki, not in /var/log/syslog or kern.log (#117).
+          :msg, contains, "apparmor=\"" stop
+      register: prepare_rsyslog_apparmor
+
+    # Not copy's validate: rsyslogd's AppArmor profile can't read Ansible's
+    # temp file. Check the installed config instead; on failure, remove the
+    # file so a bad config never reaches a restart.
+    - name: Validate the rsyslog config  # noqa: no-handler (checked before the restart below)
+      ansible.builtin.command: rsyslogd -N1
+      changed_when: false
+      when: prepare_rsyslog_apparmor is changed
+
+    - name: Restart rsyslog  # noqa: no-handler (included task file; apply the filter now)
+      ansible.builtin.systemd_service:
+        name: rsyslog
+        state: restarted
+      when: prepare_rsyslog_apparmor is changed
+  rescue:
+    - name: Remove the rejected rsyslog filter
+      ansible.builtin.file:
+        path: /etc/rsyslog.d/19-apparmor.conf
+        state: absent
+
+    - name: Fail on the rejected rsyslog filter
+      ansible.builtin.fail:
+        msg: >-
+          Installing /etc/rsyslog.d/19-apparmor.conf failed (see the failed task
+          above), so the file was removed. Check rsyslog with `rsyslogd -N1` and
+          `systemctl status rsyslog`.
+
 # Mode matches what the provisioner's setup script sets. Old volume directories
 # are left in place on purpose; see ansible/README.md.
 - name: Create the Postgres volume directory
