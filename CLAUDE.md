@@ -32,18 +32,19 @@ This repository contains declarative Kubernetes manifests, Argo CD configuration
 - For shell script changes, run `bash -n <script>` and review the script's effects before execution.
 - For Ansible changes, run `ansible-playbook rebuild.yml --syntax-check` and `ansible-lint rebuild.yml` from `ansible/`. Never run `rebuild.yml` without an explicit request: its `k3s` tag wipes the cluster.
 - Do not apply manifests to a live cluster or run Terraform apply unless explicitly requested.
+- `ssh ww-user@<node> sudo …` is root on the node. Read-only checks are fine; anything that changes a node (packages, files, services, reboots) needs an explicit request, and prefer making the change in `ansible/` so it is tracked in Git.
 - Keep changes scoped to the requested work and preserve unrelated working-tree changes.
 
 ## Credentials from 1Password (`op`)
 
 Agents may read only the credentials listed here from 1Password, and only through the listed helper:
 
-- **Ansible vault password**: from `ansible/`, pass `--vault-password-file ../scripts/ansible-vault-pass` instead of `--ask-vault-pass`. The script runs `op read` (default reference `op://cluster/ansible-vault/password`, overridable with `ANSIBLE_VAULT_OP_REF`). For example: `ansible-playbook join-agent.yml -K --vault-password-file ../scripts/ansible-vault-pass`.
+- **Ansible vault password**: from `ansible/`, pass `--vault-password-file ../scripts/ansible-vault-pass` instead of `--ask-vault-pass`. The script runs `op read` (default reference `op://cluster/ansible-vault/password`, overridable with `ANSIBLE_VAULT_OP_REF`). For example: `ansible-playbook join-agent.yml --vault-password-file ../scripts/ansible-vault-pass`.
 
 Rules:
 
 - Pipe a secret straight into the program that needs it (a password file, stdin or `op run`). Never print it, echo it, write it to a file, or put it on a command line, in a commit, a PR, or a log.
 - Being able to read a credential doesn't authorize using it. Running a playbook still needs an explicit request, and `rebuild.yml` still never runs unasked (see Validation and safety).
-- The sudo password (`-K`) has no 1Password entry. Commands that need it are for the user to run.
+- Nodes have no sudo password: `ww-user` is key-only with passwordless sudo and a locked password (`ansible/users.yml`), so don't pass `-K`. A new host needs one `users.yml -K` run with its installer password first; that run is for the user.
 - If `op` fails (locked, signed out, item missing), stop and tell the user. Don't fall back to `--ask-vault-pass` prompts or other sources.
 - Don't read credentials from anywhere else (Kubernetes Secrets, Vault, `ansible/inventory/group_vars/all/secrets.yml`) unless the user asks. Add a credential to this list only when the user names it.
