@@ -6,10 +6,10 @@
 # outage while workloads keep running), sets its hostname and adds the
 # firewall rules the new nodes need.
 #
-#   ansible-playbook join-agent.yml -K --check --diff    # review first
-#   ansible-playbook join-agent.yml -K
+#   ansible-playbook join-agent.yml --check --diff    # review first
+#   ansible-playbook join-agent.yml
 #   # fresh host still on a DHCP address, first run:
-#   ansible-playbook join-agent.yml -K -e '{"node_bootstrap_ips": {"webwizards-lab-2": "192.168.0.109"}}'
+#   ansible-playbook join-agent.yml -e '{"node_bootstrap_ips": {"webwizards-lab-2": "192.168.0.109"}}'
 #
 # See ansible/README.md.
 

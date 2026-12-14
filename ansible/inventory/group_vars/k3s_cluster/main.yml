@@ -1,6 +1,6 @@
-# Ansible connects to every node as the same admin user, so one sudo password
-# (-K) works everywhere. Fresh hosts get this user from the Ubuntu installer;
-# existing hosts get it from users.yml.
+# Ansible connects to every node as the same admin user, with an SSH key and
+# passwordless sudo (users.yml). Fresh hosts get this user from the Ubuntu
+# installer; existing hosts get it from users.yml.
 ansible_user: "{{ admin_user }}"
 
 # node_ip (host_vars) is the address a node keeps. A fresh host may still be

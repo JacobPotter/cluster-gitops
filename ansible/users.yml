@@ -1,52 +1,51 @@
-# Creates admin_user (ww-user) on an existing host, so every node can be
-# managed as the same user, authorizes your SSH key for it, and (with
-# admin_user_passwordless_sudo) lets it sudo without a password. Run it once per
-# host that was installed with a different user, connecting as that user:
-#
-#   ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
+# Sets up admin_user (ww-user) on every node as a key-only admin:
+#   - creates the user if it is missing (hosts installed with another user)
+#   - authorizes admin_user_ssh_public_keys
+#   - with admin_user_passwordless_sudo: passwordless sudo, a locked password
+#     (no password works anywhere) and SSH that accepts keys only
 #
 # Hosts that already have admin_user (including fresh hosts, which get it from
-# the Ubuntu installer) run it as admin_user to pick up the sudo rule:
+# the Ubuntu installer) need the sudo password one last time:
 #
 #   ansible-playbook users.yml -K --ask-vault-pass
 #
-# The password is set only when the user is created; existing users keep
-# theirs. Safe to re-run. See ansible/README.md.
+# A host installed with a different user: connect as that user instead:
+#
+#   ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
+#
+# Afterwards no playbook needs -K. Safe to re-run. See ansible/README.md.
 
-- name: Create the admin user
+- name: Configure the admin user
   hosts: k3s_cluster
   become: true
   gather_facts: false
   tasks:
-    - name: Check the password hash is defined
+    - name: Check at least one SSH key is configured
       ansible.builtin.assert:
-        that: admin_user_password_hash | default('') | length > 0
-        fail_msg: >-
-          admin_user_password_hash is missing from secrets.yml. To match the
-          password on a host that already has the user, copy its hash:
-          `ssh ww-user@192.168.0.49 sudo getent shadow ww-user | cut -d: -f2`.
-          For a new password, use `openssl passwd -6` on a node. Run with
-          --ask-vault-pass.
+        that: admin_user_ssh_public_keys | select | list | length > 0
+        fail_msg: admin_user_ssh_public_keys is empty; locking the password would leave no way in.
         quiet: true
 
+    # No password: a new user starts locked, and the password lock below keeps
+    # it that way.
     - name: Create {{ admin_user }}
       ansible.builtin.user:
         name: "{{ admin_user }}"
         shell: /bin/bash
         groups: [sudo]
         append: true
-        password: "{{ admin_user_password_hash }}"
-        update_password: on_create
-      no_log: true
 
-    - name: Authorize the SSH key for {{ admin_user }}
+    # Not exclusive: keys added by hand stay authorized.
+    - name: Authorize the SSH keys for {{ admin_user }}
       ansible.posix.authorized_key:
         user: "{{ admin_user }}"
-        key: "{{ admin_user_ssh_public_key }}"
+        key: "{{ item }}"
         state: present
+      loop: "{{ admin_user_ssh_public_keys | select | list }}"
 
     # Anyone holding a key authorized for admin_user is root on the node.
     # visudo validates the file first, so a bad rule never locks out sudo.
+    # Written before the password is locked, which would otherwise end sudo.
     - name: Configure passwordless sudo for {{ admin_user }}
       ansible.builtin.copy:
         content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
@@ -57,8 +56,51 @@
         validate: visudo -cf %s
       when: admin_user_passwordless_sudo | bool
 
+    # usermod -L/-U: unlocking restores the previous hash, if the user had one.
+    - name: Lock the password for {{ admin_user }}
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        password_lock: "{{ admin_user_passwordless_sudo | bool }}"
+
+    # sshd uses the first value it reads and includes sshd_config.d/*.conf in
+    # name order, so 00- wins over cloud-init's 50-cloud-init.conf.
+    - name: Accept only SSH keys
+      ansible.builtin.copy:
+        content: |
+          # Managed by ansible/users.yml.
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+        dest: /etc/ssh/sshd_config.d/00-key-only.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      when: admin_user_passwordless_sudo | bool
+      notify: Reload sshd
+
+    - name: Remove the key-only SSH config
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-key-only.conf
+        state: absent
+      when: not (admin_user_passwordless_sudo | bool)
+      notify: Reload sshd
+
     - name: Remove passwordless sudo for {{ admin_user }}
       ansible.builtin.file:
         path: /etc/sudoers.d/90-{{ admin_user }}
         state: absent
       when: not (admin_user_passwordless_sudo | bool)
+
+  handlers:
+    # Both listen to "Reload sshd" and run in this order: check the full
+    # config, then reload. A reload keeps existing sessions, including this one.
+    - name: Check the sshd config
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      listen: Reload sshd
+
+    - name: Reload the ssh service
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      listen: Reload sshd

@@ -7,7 +7,7 @@ reconciled from Git by `bootstrap/`.
 |---|---|---|
 | `join-agent.yml` | No | Add agents to the running cluster, and keep the existing nodes' host config, firewall, k3s config and labels in sync. Safe to re-run. |
 | `rebuild.yml` | **Yes** (`k3s` tag) | Wipe every node and build a fresh cluster (one server, the rest agents), then bootstrap Argo CD and Vault. |
-| `users.yml` | No | Create the admin user (`ww-user`) on a host that was installed with a different user, and give it passwordless sudo. Safe to re-run. |
+| `users.yml` | No | Make `ww-user` a key-only admin on every node: create it if missing, authorize the SSH keys, passwordless sudo, locked password, key-only SSH. Run it once with `-K` on each new host. Safe to re-run. |
 
 ## Nodes
 
@@ -55,7 +55,7 @@ Shared task files in `tasks/`, used by both playbooks:
 
 - `ansible-core` (`uv tool install ansible-core` or `brew install ansible`), `kubectl`, `jq`, `curl`, Terraform 1.11+ (`brew install hashicorp/tap/terraform`)
 - Collections: `ansible-galaxy collection install -r requirements.yml`
-- SSH to every node as `ww-user` with your default key (`~/.ssh/id_ed25519`), and the same sudo password on every node (`-K`)
+- SSH to every node as `ww-user` with your default key (`~/.ssh/id_ed25519`), with passwordless sudo from `users.yml` (a new host needs one `users.yml -K` run first)
 - The KMS key exists (`terraform -chdir=terraform/vault-kms apply`, one time)
 
 ## Secrets
@@ -95,9 +95,9 @@ the password file at startup, even for `--syntax-check`, which would break CI an
    `node_hostname`:
    ```bash
    cd ansible
-   ansible-playbook join-agent.yml -K --ask-vault-pass --check --diff \
+   ansible-playbook join-agent.yml --ask-vault-pass --check --diff \
      -e '{"node_bootstrap_ips": {"<host>": "<current-ip>"}}'
-   ansible-playbook join-agent.yml -K --ask-vault-pass \
+   ansible-playbook join-agent.yml --ask-vault-pass \
      -e '{"node_bootstrap_ips": {"<host>": "<current-ip>"}}'
    ```
    `--check` stops short of the netplan change and the install, so it can't show the later steps' diffs.
@@ -106,31 +106,31 @@ the password file at startup, even for `--syntax-check`, which would break CI an
 `join-agent.yml` also updates the server first. When the server's k3s config changes (for example new labels), k3s
 restarts once: the API is unavailable for a few seconds, and workloads keep running.
 
-## Bring an existing host under the shared admin user
+## Admin user: key-only, passwordless sudo
 
-A host installed with another user (`webwizards-lab-1` was installed with `jlp5353`) gets `ww-user` once. Store its
-password hash in `secrets.yml` (`admin_user_password_hash`). To match the existing password, copy the hash from a node
-that already has it: `ssh ww-user@192.168.0.49 sudo getent shadow ww-user | cut -d: -f2`.
+`users.yml` makes `ww-user` the same key-only admin on every node:
+
+- creates it if missing (a host installed with another user; `webwizards-lab-1` was installed with `jlp5353`, which is
+  left untouched)
+- authorizes `admin_user_ssh_public_keys` (`inventory/group_vars/all/main.yml`); other keys stay
+- `/etc/sudoers.d/90-ww-user`: `ww-user ALL=(ALL:ALL) NOPASSWD: ALL`, checked with `visudo`
+- locks the password (`usermod -L`), so no password logs in as `ww-user` anywhere
+- `/etc/ssh/sshd_config.d/00-key-only.conf`: `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, checked with
+  `sshd -t` before sshd reloads
+
+Every key authorized for `ww-user` is a root credential on the node, and there is no password to fall back on. Keep a
+backup key that does not live on this machine in `admin_user_ssh_public_keys`. If SSH fails completely, use the
+node's console: GRUB → Advanced options → recovery mode → root shell.
+
+Run it once on each host, with the sudo password (`-K`) for the last time:
 
 ```bash
-ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass
+ansible-playbook users.yml -K --ask-vault-pass                                            # hosts that have ww-user
+ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-vault-pass  # host installed with another user
 ```
 
-The old user is left untouched.
-
-## Passwordless sudo for the admin user
-
-`users.yml` also writes `/etc/sudoers.d/90-ww-user` (`ww-user ALL=(ALL:ALL) NOPASSWD: ALL`), so anything that can SSH
-in as `ww-user` with an authorized key, such as an agent using your local key, can run `ssh ww-user@<node> sudo …`
-without a password. That makes every authorized key for `ww-user` a root credential on the node. Apply it to hosts
-that already have `ww-user` (the sudo password is needed this one time):
-
-```bash
-ansible-playbook users.yml -K --ask-vault-pass
-```
-
-To remove it, set `admin_user_passwordless_sudo: false` in `inventory/group_vars/all/main.yml` and re-run. With the rule
-in place, `-K` is optional for every playbook.
+After that no playbook needs `-K`. To revert, give `ww-user` a password on each node that never had one
+(`sudo passwd ww-user`), set `admin_user_passwordless_sudo: false` and re-run.
 
 ## Full rebuild
 
@@ -147,8 +147,8 @@ in place, `-K` is optional for every playbook.
 
 ```bash
 cd ansible
-ansible-playbook rebuild.yml -K --ask-vault-pass                   # full rebuild (asks you to confirm the wipe)
-ansible-playbook rebuild.yml -K --ask-vault-pass --skip-tags k3s   # re-run day-0 steps on the existing cluster
+ansible-playbook rebuild.yml --ask-vault-pass                      # full rebuild (asks you to confirm the wipe)
+ansible-playbook rebuild.yml --ask-vault-pass --skip-tags k3s      # re-run day-0 steps on the existing cluster
 ansible-playbook rebuild.yml --syntax-check                        # validate
 ```
 
