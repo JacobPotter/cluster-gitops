@@ -23,7 +23,7 @@ reconciled from Git by `bootstrap/`.
     existing NetworkManager profile instead) and `root_lv` (grow the root LV)
   - `k3s_node_labels` (placement, see `docs/node-placement.md`)
   - `k3s_node_name`, only when it differs from the host name
-- `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), and the networks.
+- `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), the kubelet image GC settings (`kubelet_image_gc`, written to every node as a kubelet config drop-in), and the networks.
 
 **Node name vs host name.** `webwizards-lab-1` was called `potter-dev-lab`. Every existing local-path PV is bound to
 `kubernetes.io/hostname=potter-dev-lab`, so the host keeps `k3s_node_name: potter-dev-lab` while its OS hostname is

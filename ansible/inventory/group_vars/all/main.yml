@@ -51,6 +51,17 @@ k3s_config:
     - "{{ k3s_server_ip }}"
   write-kubeconfig-mode: "0600"
 
+# Kubelet image garbage collection on every k3s node, written as a kubelet
+# config drop-in (install-k3s.yml). The kubelet default only collects above 85%
+# disk use, the same point the Grafana "Node disk almost full" alert fires, so
+# every deploy's sha-* image stayed until then. Unused images now go after
+# max_age whatever the disk use, and the thresholds start collecting before the
+# alert. Changing these restarts k3s (server) or k3s-agent on every node.
+kubelet_image_gc:
+  max_age: 72h
+  high_threshold_percent: 80
+  low_threshold_percent: 75
+
 # Node directory for the local-path-postgres StorageClass (platform/local-path-postgres).
 # Must match basePath in that chart's values. k3s-uninstall.sh does not clean it.
 postgres_storage_path: /home/k3s-postgres
