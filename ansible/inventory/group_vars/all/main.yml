@@ -9,8 +9,9 @@ admin_user: ww-user
 # machine (for example one in the 1Password SSH agent, or a hardware key).
 admin_user_ssh_public_keys:
   - "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/id_ed25519.pub') }}"
-  # TODO: backup key, for example:
-  # - ssh-ed25519 AAAA... backup
+  # Backup: private key in 1Password (op://Personal/ww-user backup SSH key),
+  # served by the 1Password SSH agent; it never touches disk.
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAWqu6omJtCV3ZYVrBxtTyAcGspzfM0OuoQ2QG6gc/fc ww-user backup (1Password)
 # users.yml gives admin_user passwordless sudo (/etc/sudoers.d/90-<admin_user>),
 # locks its password and makes sshd accept keys only, so agents and Ansible use
 # sudo over key-authenticated SSH and no password exists to store or rotate.
