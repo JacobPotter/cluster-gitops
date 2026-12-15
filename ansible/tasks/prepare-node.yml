@@ -329,6 +329,26 @@
           above), so the file was removed. Check rsyslog with `rsyslogd -N1` and
           `systemctl status rsyslog`.
 
+# Ubuntu installs kdump-tools by default (the desktop and server metapackages
+# recommend it). It reserves crashkernel memory (1 GiB on these nodes) and keeps
+# a 300 MB crash-kernel initrd per kernel in /var/lib/kdump; no crash dump was
+# ever captured. kexec-tools and makedumpfile only came in for it. The package
+# runs update-grub before its crashkernel snippet in /etc/default/grub.d is
+# purged, so GRUB is regenerated here. (Its initramfs hooks are for
+# initramfs-tools; the boot initramfs is built by dracut.) The reserved memory
+# comes back at the next reboot.
+- name: Remove kdump
+  ansible.builtin.apt:
+    name: [kdump-tools, kexec-tools, makedumpfile]
+    state: absent
+    purge: true
+  register: prepare_kdump
+
+- name: Drop crashkernel from GRUB  # noqa: no-handler (included task file; the purge leaves it in grub.cfg)
+  ansible.builtin.command: update-grub
+  when: prepare_kdump is changed
+  changed_when: true
+
 # Docker on a node (lab-1's own dev builds, not k3s) never prunes images, and
 # keeps build cache up to 10% of the disk; together they reached 4 GB of /.
 # A daily timer removes unused images and build cache older than
