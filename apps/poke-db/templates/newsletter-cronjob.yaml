@@ -1,5 +1,5 @@
 {{- if .Values.newsletter.enabled -}}
-# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161-#165): picks a
+# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161, #168-#172): picks a
 # random Pokémon, has Claude write the fact sheet's prose, saves the issue, then
 # emails every confirmed subscriber who hasn't had it. A retry or re-run in the
 # same week reuses the saved issue and sends only to people still missing it.

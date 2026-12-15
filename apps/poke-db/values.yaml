@@ -128,7 +128,7 @@ dispatcher:
       cpu: 500m
       memory: 256Mi
 
-# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161-#165). The API
+# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161, #168-#172). The API
 # sends double opt-in confirmation emails; the newsletter CronJob writes each
 # week's issue with Claude Haiku and emails every confirmed subscriber. Re-runs
 # in the same week reuse the saved issue and skip people who already got it.
