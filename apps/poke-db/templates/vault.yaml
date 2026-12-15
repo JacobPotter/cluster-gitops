@@ -1,1 +1,6 @@
-{{ include "common.vault" (dict "root" $ "name" "poke-db" "vault" .Values.vault) }}
+{{- /* Previews disable the newsletter, so they never receive its SMTP password or API key. */ -}}
+{{- $secrets := .Values.vault.secrets -}}
+{{- if .Values.newsletter.enabled -}}
+{{- $secrets = append $secrets .Values.newsletter.vaultSecret -}}
+{{- end -}}
+{{ include "common.vault" (dict "root" $ "name" "poke-db" "vault" (merge (dict "secrets" $secrets) .Values.vault)) }}
