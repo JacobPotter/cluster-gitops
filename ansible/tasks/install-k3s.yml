@@ -1,6 +1,6 @@
 # Installs k3s as k3s_role (server or agent) on a node and waits for it to be
 # Ready. Never uninstalls anything. On an existing install it updates the
-# config and restarts k3s if the config changed.
+# config and the kubelet drop-ins, and restarts k3s if either changed.
 #
 # Inputs: k3s_role, k3s_node_name (default: inventory_hostname),
 # k3s_node_labels (default: none). Agents also read the join token from
@@ -101,6 +101,32 @@
   no_log: "{{ k3s_role == 'agent' }}"   # contains the join token
   diff: "{{ k3s_role == 'server' }}"
 
+# k3s reads kubelet config drop-ins from this directory (v1.32+) and only
+# writes 00-k3s-defaults.conf there itself. Created before the install so a
+# fresh node starts with it.
+- name: Create the kubelet config drop-in directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the kubelet image GC drop-in
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-image-gc.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by Ansible (kubelet_image_gc in group_vars/all/main.yml).
+      apiVersion: kubelet.config.k8s.io/v1beta1
+      kind: KubeletConfiguration
+      imageMaximumGCAge: {{ kubelet_image_gc.max_age }}
+      imageGCHighThresholdPercent: {{ kubelet_image_gc.high_threshold_percent }}
+      imageGCLowThresholdPercent: {{ kubelet_image_gc.low_threshold_percent }}
+  register: k3s_kubelet_dropin
+
 - name: Download the k3s installer
   ansible.builtin.get_url:
     url: https://get.k3s.io
@@ -117,15 +143,16 @@
     creates: /usr/local/bin/k3s
   register: k3s_installed
 
-# k3s reads config.yaml only at start. Labels are applied again on every start
-# and never removed; taints only at registration (k3s docs).
+# k3s reads config.yaml and the kubelet drop-ins only at start. Labels are
+# applied again on every start and never removed; taints only at registration
+# (k3s docs).
 - name: Restart k3s to apply the config
   ansible.builtin.systemd_service:
     name: "{{ k3s_install_service }}"
     state: restarted
   when:
     - k3s_binary.stat.exists
-    - k3s_config_file is changed
+    - k3s_config_file is changed or k3s_kubelet_dropin is changed
 
 - name: Wait for the node to be Ready
   ansible.builtin.command:
