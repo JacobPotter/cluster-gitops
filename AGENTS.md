@@ -34,11 +34,23 @@ This repository contains declarative Kubernetes manifests, Argo CD configuration
 - Do not apply manifests to a live cluster or run Terraform apply unless explicitly requested.
 - Keep changes scoped to the requested work and preserve unrelated working-tree changes.
 
+## Pull requests and comments
+
+Open pull requests, and write PR and issue comments, as the `webwizards-claude` bot in this repository and the projects
+it deploys (`poke-db`, `wwsd-site`, `jacobpotter-portfolio`): `gh-bot git push -u origin HEAD`, then
+`gh-bot gh pr create ...` / `gh-bot gh pr comment ...`. The owner then approves the bot's PR. Commits keep your git
+identity. Never approve or merge with the bot. If `gh-bot` fails, stop and say why instead of using your own `gh`.
+Details: `docs/github-bot.md`.
+
 ## Credentials from 1Password (`op`)
 
 Agents may read only the credentials listed here from 1Password, and only through the listed helper:
 
 - **Ansible vault password**: from `ansible/`, pass `--vault-password-file ../scripts/ansible-vault-pass` instead of `--ask-vault-pass`. The script runs `op read` (default reference `op://cluster/ansible-vault/password`, overridable with `ANSIBLE_VAULT_OP_REF`). For example: `ansible-playbook join-agent.yml -K --vault-password-file ../scripts/ansible-vault-pass`.
+
+- **`webwizards-claude` GitHub App key**: only through `scripts/gh-bot` (`gh-bot gh ...`, `gh-bot git ...`), which
+  reads `op://cluster/webwizards-claude/app-id` and `pem` (the private key), signs with them and mints a one-repo token. See
+  `docs/github-bot.md`.
 
 Rules:
 
