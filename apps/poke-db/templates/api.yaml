@@ -44,6 +44,23 @@ env:
         name: api-secret
         key: DB_PASSWORD
   {{- include "poke-db.s3Env" (dict "root" $ "optional" true) | trim | nindent 2 }}
+  {{- if .Values.newsletter.enabled }}
+  {{- /* Optional, so a missing Vault secret can't stop the API: it logs
+  "newsletter disabled" and its newsletter endpoints return 503. */}}
+  {{- range list "SMTP_USERNAME" "SMTP_PASSWORD" "MAIL_FROM" }}
+  - name: {{ . }}
+    valueFrom:
+      secretKeyRef:
+        name: {{ $.Values.newsletter.vaultSecret.name }}
+        key: {{ . }}
+        optional: true
+  {{- end }}
+{{- end }}
+{{- if .Values.newsletter.enabled }}
+envFrom:
+  - configMapRef:
+      name: newsletter-config
+{{- end }}
 service:
   ports:
     - port: 8080

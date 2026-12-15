@@ -128,6 +128,48 @@ dispatcher:
       cpu: 500m
       memory: 256Mi
 
+# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161-#165). The API
+# sends double opt-in confirmation emails; the newsletter CronJob writes each
+# week's issue with Claude Haiku and emails every confirmed subscriber. Re-runs
+# in the same week reuse the saved issue and skip people who already got it.
+# Previews disable it (values-preview.yaml), so they never get these credentials.
+newsletter:
+  enabled: true
+  # newsletter-config ConfigMap, read by the API and the CronJob.
+  config:
+    # Same Workspace SMTP setup as wwsd-site's contact form: a mailbox and app password.
+    SMTP_HOST: smtp.gmail.com
+    SMTP_PORT: "587"
+    SMTP_TIMEOUT: 30s
+    # Links and images in emails point here.
+    NEWSLETTER_BASE_URL: https://poke-db.webwizardssoftware.com
+    # Writes the fact sheet's prose; the default model is claude-haiku-5-5.
+    LLM_PROVIDER: anthropic
+  # Vault KV secret/poke-db/newsletter holds SMTP_USERNAME, SMTP_PASSWORD,
+  # MAIL_FROM (the mailbox or an alias it may send as, e.g.
+  # "PokeDB <newsletter@webwizardssoftware.com>") and ANTHROPIC_API_KEY (a Claude
+  # Console key). Added to vault.secrets only when the newsletter is enabled.
+  vaultSecret:
+    name: newsletter-secret
+    path: poke-db/newsletter
+    rolloutRestartTargets:
+      - kind: Deployment
+        name: api
+  cronjob:
+    suspend: false
+    # Mondays at 9:00 US Eastern, so the issue's "week of" date matches.
+    schedule: "0 9 * * 1"
+    timeZone: America/Detroit
+    # Pauses about 1s between emails (send-weekly -pace).
+    args: ["send-weekly"]
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+
 # Ingestion worker pool (JacobPotter/poke-db#72). PokeAPI rate limiting is per
 # pod (20/s burst 5), so the effective upstream rate scales with replicas.
 worker:

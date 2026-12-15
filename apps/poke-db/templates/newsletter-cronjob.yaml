@@ -1,0 +1,72 @@
+{{- if .Values.newsletter.enabled -}}
+# Weekly "Pokémon of the Week" email (JacobPotter/poke-db#161-#165): picks a
+# random Pokémon, has Claude write the fact sheet's prose, saves the issue, then
+# emails every confirmed subscriber who hasn't had it. A retry or re-run in the
+# same week reuses the saved issue and sends only to people still missing it.
+# Run it now:
+#   kubectl create job --from=cronjob/newsletter newsletter-manual -n poke-db
+# Preview the issue without saving or sending (-dry-run), or send it to one
+# address only (-to you@example.com):
+#   kubectl create job --from=cronjob/newsletter newsletter-check -n poke-db --dry-run=client -o json \
+#     | jq '.spec.template.spec.containers[0].args += ["-dry-run"]' | kubectl apply -f -
+{{ include "common.configmap" (dict "root" $ "name" "newsletter-config" "data" .Values.newsletter.config) }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: newsletter
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "newsletter") | nindent 4 }}
+spec:
+  schedule: {{ .Values.newsletter.cronjob.schedule | quote }}
+  timeZone: {{ .Values.newsletter.cronjob.timeZone }}
+  suspend: {{ .Values.newsletter.cronjob.suspend }}
+  # Two runs at once could both send to the same subscriber.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Retries are safe: each one sends only to subscribers still missing the issue.
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            {{- include "common.labels" (dict "root" $ "name" "newsletter") | nindent 12 }}
+        spec:
+          serviceAccountName: {{ .Values.serviceAccountName }}
+          restartPolicy: OnFailure
+          containers:
+            - name: newsletter
+              image: {{ include "common.image" .Values.api.image }}
+              imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+              command: ["/app/newsletter"]
+              args:
+                {{- toYaml .Values.newsletter.cronjob.args | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: api-config
+                - configMapRef:
+                    name: newsletter-config
+              env:
+                - name: OTEL_SERVICE_NAME
+                  value: poke-db-newsletter
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: api-secret
+                      key: DB_PASSWORD
+                {{- range list "SMTP_USERNAME" "SMTP_PASSWORD" "MAIL_FROM" "ANTHROPIC_API_KEY" }}
+                - name: {{ . }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.newsletter.vaultSecret.name }}
+                      key: {{ . }}
+                {{- end }}
+              {{- with .Values.newsletter.cronjob.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+{{- end }}

@@ -16,6 +16,11 @@ api:
 namespace:
   manage: true
 
+# No newsletter in previews: no CronJob, no SMTP settings on the API (its
+# newsletter endpoints return 503), and no secret/poke-db/newsletter sync.
+newsletter:
+  enabled: false
+
 # A single Postgres instance per preview: a replica only adds failover, which
 # short-lived previews do not need, and would double the database footprint.
 postgres:

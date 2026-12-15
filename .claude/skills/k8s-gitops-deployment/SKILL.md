@@ -35,6 +35,7 @@ cluster-gitops/
 │       ├── httproutes.yaml           # Envoy Gateway HTTPRoutes
 │       ├── dispatcher-cronjob.yaml   # Scheduled PokeAPI refresh dispatcher (CronJob)
 │       ├── dispatcher-seed-hook.yaml # ArgoCD PostSync hook: seeds empty databases
+│       ├── newsletter-cronjob.yaml   # Weekly Pokémon of the Week email (CronJob + newsletter-config); off in previews
 │       ├── worker.yaml               # Ingestion worker Deployment
 │       ├── serviceaccount.yaml
 │       └── vault.yaml                # VaultAuth + VaultStaticSecrets
