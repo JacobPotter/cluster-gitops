@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# gh-bot: run gh or git as the webwizards-claude GitHub App, so pull requests
+# and comments an agent makes are authored by webwizards-claude[bot] and the
+# repo owner can approve them. See docs/github-bot.md.
+#
+#   gh-bot gh <args>    gh with a token for this repo, e.g. gh-bot gh pr create ...
+#   gh-bot git <args>   git with the token as its credential, e.g. gh-bot git push -u origin HEAD
+#   gh-bot check        show the App and whether it can reach this repo
+#
+# Each call mints a fresh installation token (valid 1 hour) scoped to the one
+# repository in this directory's `origin` remote (override with GH_BOT_REPO=owner/name).
+# The private key is read with `op read` and piped straight into openssl; the
+# key and tokens are never printed or written to disk.
+#
+# The bot never approves or merges: those need the owner's review.
+set -euo pipefail
+
+OP_ITEM="${GH_BOT_OP_ITEM:-op://cluster/webwizards-claude}"
+KEY_REF="$OP_ITEM/pem"
+APP_ID_REF="$OP_ITEM/app-id"
+API="https://api.github.com"
+
+die() { echo "gh-bot: $*" >&2; exit 1; }
+
+usage() {
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# repo prints owner/name for this directory's origin remote.
+repo() {
+  if [ -n "${GH_BOT_REPO:-}" ]; then echo "$GH_BOT_REPO"; return; fi
+  local url
+  url="$(git remote get-url origin 2>/dev/null)" || die "no origin remote here; set GH_BOT_REPO=owner/name"
+  url="${url%.git}"
+  case "$url" in
+    git@github.com:*) echo "${url#git@github.com:}" ;;
+    https://github.com/*) echo "${url#https://github.com/}" ;;
+    ssh://git@github.com/*) echo "${url#ssh://git@github.com/}" ;;
+    *) die "origin is not a github.com remote: $url" ;;
+  esac
+}
+
+# jwt prints a 9-minute App JWT. The key goes from op straight to openssl.
+jwt() {
+  local app_id now header payload unsigned sig
+  app_id="$(op read "$APP_ID_REF")" || die "can't read $APP_ID_REF (is 1Password unlocked? run: op signin)"
+  now="$(date +%s)"
+  header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+  payload="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$app_id" | b64url)"
+  unsigned="$header.$payload"
+  sig="$(printf '%s' "$unsigned" | openssl dgst -sha256 -binary -sign <(op read "$KEY_REF") | b64url)" \
+    || die "can't sign with $KEY_REF"
+  [ -n "$sig" ] || die "signing produced nothing; check $KEY_REF"
+  printf '%s.%s' "$unsigned" "$sig"
+}
+
+# api METHOD PATH BEARER [BODY]: the bearer goes to curl through a pipe
+# (-H @-), not on the command line or in a file, so it isn't visible in ps.
+api() {
+  local method="$1" path="$2" bearer="$3" body="${4:-}"
+  local args=(-sS -X "$method" "$API$path"
+    -H "Accept: application/vnd.github+json"
+    -H "X-GitHub-Api-Version: 2022-11-28"
+    -H @-
+    -w '\n%{http_code}')
+  if [ -n "$body" ]; then
+    args+=(-H "Content-Type: application/json" -d "$body")
+  fi
+  printf 'Authorization: Bearer %s\n' "$bearer" | curl "${args[@]}"
+}
+
+# token prints an installation token for the given owner/name.
+token() {
+  local full="$1" jwt_value resp code installation
+  jwt_value="$(jwt)"
+  resp="$(api GET "/repos/$full/installation" "$jwt_value")"
+  code="${resp##*$'\n'}"
+  [ "$code" = 200 ] || die "webwizards-claude isn't installed on $full (HTTP $code). Add it in the App's settings → Install App."
+  installation="$(printf '%s' "${resp%$'\n'*}" | jq -r .id)"
+  resp="$(api POST "/app/installations/$installation/access_tokens" "$jwt_value" \
+    "$(jq -nc --arg r "${full#*/}" '{repositories: [$r]}')")"
+  code="${resp##*$'\n'}"
+  [ "$code" = 201 ] || die "couldn't create an installation token for $full (HTTP $code)"
+  printf '%s' "${resp%$'\n'*}" | jq -r .token
+}
+
+# guard refuses the actions only the owner may take.
+guard() {
+  local joined=" $* "
+  case "$joined" in
+    *" pr merge "*|*" pr review "*" --approve "*|*" pr review "*" -a "*)
+      die "the bot doesn't approve or merge pull requests; those need the owner's review" ;;
+  esac
+}
+
+cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
+case "$cmd" in
+  gh)
+    guard "$@"
+    full="$(repo)"
+    # Mint first: with an empty GH_TOKEN, gh would fall back to the user's own
+    # login and act as them.
+    bot_token="$(token "$full")"
+    [ -n "$bot_token" ] || die "got an empty token for $full"
+    GH_TOKEN="$bot_token" GH_REPO="${GH_REPO:-$full}" exec gh "$@"
+    ;;
+  git)
+    full="$(repo)"
+    GH_BOT_TOKEN="$(token "$full")"
+    [ -n "$GH_BOT_TOKEN" ] || die "got an empty token for $full"
+    export GH_BOT_TOKEN
+    # Only the bot's token for github.com, from the environment of this one git call.
+    exec git -c credential.helper= \
+      -c 'credential.https://github.com.helper=!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$GH_BOT_TOKEN"; }; f' \
+      "$@"
+    ;;
+  check)
+    full="$(repo)"
+    jwt_value="$(jwt)"
+    resp="$(api GET /app "$jwt_value")"
+    [ "${resp##*$'\n'}" = 200 ] || die "the App JWT was rejected (HTTP ${resp##*$'\n'}); check app-id and pem in $OP_ITEM"
+    printf '%s' "${resp%$'\n'*}" | jq -r '"App: \(.slug) (id \(.id)), owner \(.owner.login)\nPermissions: \(.permissions | to_entries | map("\(.key)=\(.value)") | join(", "))"'
+    token "$full" >/dev/null && echo "Installed on $full: yes (token minted)"
+    ;;
+  -h|--help|help) usage ;;
+  *) die "unknown command: $cmd (try: gh-bot gh ..., gh-bot git ..., gh-bot check)" ;;
+esac
