@@ -18,6 +18,7 @@ This repository contains declarative Kubernetes manifests, Argo CD configuration
 
 - Keep Kubernetes resources declarative and tracked in Git. Make changes in the owning chart. To register a new chart with Argo CD, add an entry to `bootstrap/values.yaml`.
 - Keep shared defaults in `values.yaml` and environment-specific configuration in `values-<env>.yaml`. Prefer the `charts/common` helpers for Deployments, Services, PVCs, HTTPRoute pairs, and VaultAuth/VaultStaticSecret resources; write a plain template only when a resource does not fit them. Follow the existing naming, labels, and formatting in nearby charts.
+- Workloads keep 3 old revisions (`revisionHistoryLimit: 3`): `common.workload` sets it, upstream umbrella charts set it in their values, and `platform/workload-defaults` caps everything else at admission. Never render a value above 3 (it would show as permanent Argo CD drift); when adding an upstream chart, set its revision history option to 3 if it has one.
 - Do not hard-code namespaces in templates; Argo CD sets the release namespace from the Application destination.
 - Go-template content meant for Argo CD itself (ApplicationSet templates, notification templates) lives under the chart's `files/` and is loaded with `.Files.Get` so Helm does not evaluate it.
 - Commit `Chart.lock`; vendored dependency archives (`charts/*.tgz`) are git-ignored and Argo CD rebuilds them.

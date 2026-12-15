@@ -4,6 +4,7 @@ Workload helpers. Each takes (dict "root" $ "name" "<component>" "spec" <compone
 Component values:
   image:            {repository, tag, pullPolicy (omitted -> Kubernetes default)}
   replicas:         int (default 1)
+  revisionHistoryLimit: int, old ReplicaSets to keep (default 3; 0 is honored)
   strategy:         raw Deployment strategy
   podAnnotations:   raw map added to the pod template metadata
   serviceAccountName, terminationGracePeriodSeconds
@@ -37,6 +38,7 @@ metadata:
     {{- include "common.labels" . | nindent 4 }}
 spec:
   replicas: {{ $s.replicas | default 1 }}
+  revisionHistoryLimit: {{ ternary $s.revisionHistoryLimit 3 (hasKey $s "revisionHistoryLimit") }}
   {{- with $s.strategy }}
   strategy:
     {{- toYaml . | nindent 4 }}

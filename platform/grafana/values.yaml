@@ -1,5 +1,6 @@
 grafana:
   fullnameOverride: grafana
+  revisionHistoryLimit: 3
   deploymentStrategy:
     type: Recreate
   admin:

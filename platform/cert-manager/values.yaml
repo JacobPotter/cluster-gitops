@@ -1,5 +1,7 @@
 # Values for the upstream jetstack/cert-manager chart.
 cert-manager:
+  global:
+    revisionHistoryLimit: 3
   crds:
     enabled: true
     keep: true   # Deleting the CRDs would garbage-collect every Certificate.

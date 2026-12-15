@@ -1,0 +1,5 @@
+apiVersion: v2
+name: workload-defaults
+description: Cluster-wide admission defaults for workloads (caps Deployment, StatefulSet and DaemonSet revision history).
+type: application
+version: 0.1.0

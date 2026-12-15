@@ -1,0 +1,8 @@
+# Old ReplicaSets (Deployments) and ControllerRevisions (StatefulSets,
+# DaemonSets) kept per workload. Kubernetes defaults to 10, which clutters the
+# Argo CD resource tree. Charts in this repo set the same value explicitly
+# (charts/common and the upstream chart values); this policy caps everything
+# else, such as Argo CD itself, operators without a chart option and
+# controller-managed workloads (Envoy proxies). Lower explicit values, including
+# 0, are left alone.
+revisionHistoryLimit: 3

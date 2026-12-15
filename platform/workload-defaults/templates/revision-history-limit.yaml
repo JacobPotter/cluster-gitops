@@ -1,0 +1,34 @@
+{{- $limit := int .Values.revisionHistoryLimit -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: revision-history-limit
+spec:
+  # Never block workload writes if the policy itself fails.
+  failurePolicy: Ignore
+  # Required in v1. The mutation only lowers one field, so a second pass after
+  # other mutating webhooks or policies has nothing to do.
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "daemonsets"]
+  # Defaulting runs before admission, so an unset field arrives as 10.
+  matchConditions:
+    - name: above-limit
+      expression: >-
+        !has(object.spec.revisionHistoryLimit) || object.spec.revisionHistoryLimit > {{ $limit }}
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{revisionHistoryLimit: {{ $limit }}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: revision-history-limit
+spec:
+  policyName: revision-history-limit

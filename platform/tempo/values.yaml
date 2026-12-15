@@ -5,6 +5,7 @@
 # See docs/observability.md.
 tempo:
   fullnameOverride: tempo
+  revisionHistoryLimit: 3
 
   tempo:
     reportingEnabled: false

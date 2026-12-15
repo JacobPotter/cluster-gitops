@@ -1,6 +1,7 @@
 prometheus:
   server:
     fullnameOverride: prometheus-server
+    revisionHistoryLimit: 3
     # 30 days, capped at 35GB so the volume (40Gi, not enforced by local-path)
     # never fills the node. Whichever limit is hit first applies.
     retention: 30d
@@ -114,9 +115,12 @@ prometheus:
           target_label: component
   alertmanager:
     enabled: false
+    revisionHistoryLimit: 3
   prometheus-pushgateway:
     enabled: false
   kube-state-metrics:
     enabled: true
+    revisionHistoryLimit: 3
   prometheus-node-exporter:
     enabled: true
+    revisionHistoryLimit: 3
