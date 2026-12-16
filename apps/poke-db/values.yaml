@@ -25,6 +25,11 @@ api:
     # dispatcher; each sets its own OTEL_SERVICE_NAME. See docs/observability.md.
     OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy-gateway.monitoring:4318
     OTEL_RESOURCE_ATTRIBUTES: deployment.environment=prod
+    # k3s default pod network: the API believes X-Forwarded-For only from here
+    # (Envoy, then the frontend's nginx), so clients can't choose their own IP
+    # for the newsletter's per-IP sign-up limit (JacobPotter/poke-db#175).
+    # Previews inherit it. Workers and the dispatcher ignore it.
+    TRUSTED_PROXIES: 10.42.0.0/16
 
 frontend:
   image:
