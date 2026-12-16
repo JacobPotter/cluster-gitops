@@ -15,8 +15,27 @@ jobs:
         with:
           version: v3.16.4   # Match the Helm major version bundled with Argo CD.
 
+      # Downloaded dependency archives (git-ignored). The script skips the
+      # download for charts whose remote dependencies are already present, so
+      # a cache hit keeps CI off Docker Hub's anonymous pull rate limit.
+      - name: Restore Helm dependency archives
+        id: helm-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: "**/charts/*.tgz"
+          key: helm-deps-${{ hashFiles('**/Chart.lock') }}
+          restore-keys: helm-deps-
+
       - name: Lint and render every chart
         run: scripts/validate-charts.sh rendered
+
+      # Saved even when lint fails, so a broken chart doesn't stop caching.
+      - name: Save Helm dependency archives
+        if: always() && steps.helm-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: "**/charts/*.tgz"
+          key: ${{ steps.helm-deps.outputs.cache-primary-key }}
 
       - name: Upload rendered manifests
         if: always()

@@ -23,6 +23,30 @@ find "$root" -name Chart.yaml -not -path '*/.git/*' -exec grep -hE '^[[:space:]]
       helm repo add "$repo_name" "$url" --force-update >/dev/null
     done
 
+# True when every dependency is remote (no file://) and its archive is already
+# in charts/ at the locked version. `helm dependency build` re-downloads those
+# anyway, and Docker Hub (oci://docker.io) rate-limits anonymous pulls, so CI
+# restores the archives from its cache and skips the download. Charts with a
+# file:// dependency (charts/common) are always rebuilt, as its archive can be
+# stale without a version bump.
+remote_deps_present() {
+  helm dependency list "$1" 2>/dev/null | awk '
+    NR == 1 || NF == 0 { next }
+    { n++; if ($3 ~ /^file:\/\// || $NF != "ok") bad = 1 }
+    END { exit !(n > 0 && !bad) }
+  '
+}
+
+# Retries with backoff: registry rate limits (HTTP 429) are usually short bursts.
+dependency_build() {
+  local attempt
+  for attempt in 1 2 3; do
+    helm dependency build "$1" >/dev/null && return 0
+    [ "$attempt" -lt 3 ] && { echo "dependency build attempt $attempt failed, retrying in $((attempt * 20))s" >&2; sleep $((attempt * 20)); }
+  done
+  return 1
+}
+
 while IFS= read -r chart_file; do
   dir="$(dirname "$chart_file")"
   rel="${dir#"$root"/}"
@@ -33,7 +57,9 @@ while IFS= read -r chart_file; do
   fi
   name="$(basename "$dir")"
   echo "==> $rel"
-  if ! helm dependency build "$dir" >/dev/null; then
+  if remote_deps_present "$dir"; then
+    echo "    dependencies already present, not downloaded"
+  elif ! dependency_build "$dir"; then
     echo "dependency build failed: $rel" >&2; status=1; continue
   fi
 
