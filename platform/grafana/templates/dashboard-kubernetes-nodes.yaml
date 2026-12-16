@@ -1,0 +1,13 @@
+# Kubernetes / Views / Nodes (grafana.com 15759 rev 40), kept here instead of
+# downloaded by gnetId because one query is patched: the `instance` variable
+# matches node-exporter on its `node` label rather than the host name, which
+# differs from the node name on webwizards-lab-1 (ansible/README.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-kubernetes-nodes-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  kubernetes-nodes.json: |-
+    {{- .Files.Get "dashboards/kubernetes-nodes.json" | nindent 4 }}

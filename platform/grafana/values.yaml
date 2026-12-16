@@ -416,6 +416,16 @@ grafana:
           editable: true
           options:
             path: /var/lib/grafana/dashboards/default
+        # Patched copy of a grafana.com dashboard, in the same (General) folder
+        # as the downloaded ones (templates/dashboard-kubernetes-nodes.yaml).
+        - name: kubernetes-nodes
+          orgId: 1
+          folder: ""
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/kubernetes-nodes
         - name: poke-db
           orgId: 1
           folder: PokeDB
@@ -457,12 +467,6 @@ grafana:
       kubernetes-namespaces:
         gnetId: 15758
         revision: 48
-        datasource:
-          - name: DS_PROMETHEUS
-            value: prometheus
-      kubernetes-nodes:
-        gnetId: 15759
-        revision: 40
         datasource:
           - name: DS_PROMETHEUS
             value: prometheus
@@ -526,6 +530,7 @@ grafana:
   dashboardsConfigMaps:
     poke-db: grafana-poke-db-dashboard
     observability: grafana-observability-dashboards
+    kubernetes-nodes: grafana-kubernetes-nodes-dashboard
 
 routes:
   backend:
