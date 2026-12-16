@@ -7,6 +7,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${1:-}"
 [ -n "$out" ] && mkdir -p "$out"
+# Renders are always kept (in a temporary directory without [output-dir]) so the
+# checks at the end can inspect them.
+render_dir="${out:-$(mktemp -d)}"
 status=0
 
 # `helm dependency build` only resolves repositories registered with `helm repo add`.
@@ -75,11 +78,7 @@ while IFS= read -r chart_file; do
     if ! helm lint "$dir" ${args[@]+"${args[@]}"} >/dev/null; then
       echo "lint failed: $rel ($label)" >&2; status=1; continue
     fi
-    if [ -n "$out" ]; then
-      helm template "$name" "$dir" -n "$name" ${args[@]+"${args[@]}"} > "$out/${rel//\//_}-$label.yaml" || status=1
-    else
-      helm template "$name" "$dir" -n "$name" ${args[@]+"${args[@]}"} >/dev/null || status=1
-    fi
+    helm template "$name" "$dir" -n "$name" ${args[@]+"${args[@]}"} > "$render_dir/${rel//\//_}-$label.yaml" || status=1
   done
 done < <(find "$root" -name Chart.yaml -not -path '*/.git/*' | sort)
 
@@ -168,6 +167,59 @@ check_tls_cutover_pairing() {
   rm -rf "$tmp_dir"
 }
 
+# Revision history (see platform/workload-defaults): workloads keep 3 old
+# revisions. An explicit value above the cap would be lowered by the admission
+# policy on every sync and show up as permanent Argo CD drift.
+check_revision_history_limit() {
+  local limit tmp_dir render
+  limit="$(awk '/^revisionHistoryLimit:/ { print $2 }' "$root/platform/workload-defaults/values.yaml")"
+
+  # Every rendered Deployment/StatefulSet/DaemonSet: unset (left to the policy)
+  # or at most the cap.
+  if ! awk -v limit="$limit" '
+    FNR == 1 || /^---/ { kind = ""; name = "" }
+    /^kind: (Deployment|StatefulSet|DaemonSet)$/ { kind = $2 }
+    /^  name: / && name == "" { name = $2 }
+    kind != "" && /^  revisionHistoryLimit: / && $2 + 0 > limit + 0 {
+      file = FILENAME; sub(/.*\//, "", file)
+      printf "revisionHistoryLimit check: %s %s in %s sets %s (cap is %s)\n", kind, name, file, $2, limit > "/dev/stderr"
+      bad = 1
+    }
+    END { exit bad }
+  ' "$render_dir"/*.yaml; then
+    status=1
+  fi
+
+  # common.workload: defaults to the cap and honors an explicit value, including 0.
+  tmp_dir="$(mktemp -d)"
+  mkdir -p "$tmp_dir/chart/templates"
+  cat > "$tmp_dir/chart/Chart.yaml" <<CHART
+apiVersion: v2
+name: revision-history-check
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://$root/charts/common
+CHART
+  cat > "$tmp_dir/chart/templates/workloads.yaml" <<'TPL'
+{{- $image := dict "repository" "example" "tag" "1" }}
+{{ include "common.workload" (dict "root" $ "name" "unset" "spec" (dict "image" $image)) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "zero" "spec" ("revisionHistoryLimit: 0\nimage: {repository: example, tag: '1'}" | fromYaml)) }}
+TPL
+  render="$tmp_dir/render.yaml"
+  if ! helm dependency build "$tmp_dir/chart" >/dev/null || ! helm template check "$tmp_dir/chart" > "$render"; then
+    echo "revisionHistoryLimit check: could not render the common.workload test chart" >&2
+    status=1
+  elif [[ "$(awk '/^  revisionHistoryLimit: / { printf "%s ", $2 }' "$render")" != "$limit 0 " ]]; then
+    echo "revisionHistoryLimit check: common.workload must default to $limit and keep an explicit 0" >&2
+    status=1
+  fi
+  rm -rf "$tmp_dir"
+}
+
 check_tls_cutover_pairing
+check_revision_history_limit
 
 exit $status

@@ -15,4 +15,8 @@ pools:
     autoAssign: false
 
 # Values for the upstream metallb chart.
-metallb: {}
+metallb:
+  controller:
+    revisionHistoryLimit: 3
+  speaker:
+    revisionHistoryLimit: 3

@@ -10,6 +10,12 @@ targetRevision: main
 #   notifications: subscribe to GitHub commit-status notifications
 #   serverSideApply: use server-side apply (needed for very large CRDs)
 applications:
+  # Admission defaults (revision history cap) apply before any workload syncs.
+  - name: workload-defaults
+    path: platform/workload-defaults
+    namespace: default
+    syncWave: -5
+
   - name: metallb
     path: platform/metallb
     namespace: metallb-system

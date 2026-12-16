@@ -65,7 +65,8 @@ cluster-gitops/
 │   ├── prometheus/                          # Prometheus with kube-state-metrics and node-exporter
 │   ├── tempo/                               # Tempo (traces), single binary with local storage
 │   ├── vault/                               # Umbrella: hashicorp/vault (AWS KMS auto-unseal) + LAN route
-│   └── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
+│   ├── vault-secrets-operator/              # Umbrella: hashicorp/vault-secrets-operator
+│   └── workload-defaults/                   # MutatingAdmissionPolicy: cap revision history at 3 cluster-wide
 ├── bootstrap/                               # App-of-Apps Helm chart
 │   ├── root-app.yaml                        # Root Application (apply once on a fresh cluster)
 │   ├── values.yaml                          # The list of Applications (path, namespace, sync wave, ...)
@@ -670,6 +671,7 @@ kubectl apply -f bootstrap/root-app.yaml
 
 | Application | Chart | Namespace | Sync wave |
 |---|---|---|---|
+| `workload-defaults` (cluster-scoped) | `platform/workload-defaults` | `default` | -5 |
 | `metallb` | `platform/metallb` | `metallb-system` | -4 |
 | `envoy-gateway` (server-side apply) | `platform/envoy-gateway` | `envoy-gateway-system` | -3 |
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
@@ -697,6 +699,15 @@ kubectl apply -f bootstrap/root-app.yaml
 
 Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)
 use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge once the CRDs exist.
+
+**Revision history.** Every Deployment, StatefulSet and DaemonSet keeps 3 old revisions (Kubernetes defaults to 10),
+which keeps the Argo CD resource tree short. `charts/common` (`common.workload`) and the upstream chart values set
+`revisionHistoryLimit: 3` explicitly. `platform/workload-defaults` is a MutatingAdmissionPolicy that lowers any higher
+or unset value to 3 at admission, so it also covers workloads without a chart option (Argo CD itself, Vault, VSO,
+cloudnative-pg, envoy-gateway, k6-operator, MetalLB's frr-k8s, and the Envoy proxies Envoy Gateway creates). Values below
+3, including 0, are left alone. Don't render a value above 3: the policy would lower it on every sync and Argo CD would
+show permanent drift. `scripts/validate-charts.sh` checks this. Rollback still works through Git history and the 3
+remaining rollout revisions.
 
 To add a component: create a chart (depend on `charts/common` via `file://../../charts/common`), then add an entry to
 `bootstrap/values.yaml`.

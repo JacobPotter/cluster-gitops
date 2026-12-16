@@ -16,6 +16,7 @@ alloy-node:
     create: false
   controller:
     type: daemonset
+    revisionHistoryLimit: 3
     # Runs on every node, including tainted ones.
     tolerations:
       - operator: Exists
@@ -199,6 +200,7 @@ alloy-gateway:
   controller:
     type: deployment
     replicas: 1
+    revisionHistoryLimit: 3
     nodeSelector:
       webwizardssoftware.com/observability: "true"
     podAnnotations:
