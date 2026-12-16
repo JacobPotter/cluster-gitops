@@ -28,6 +28,18 @@ prometheus:
         memory: 1Gi
       limits:
         memory: 4Gi
+  # The chart's kubelet and cAdvisor jobs only put the node name in `instance`.
+  # Dashboards (Kubernetes / Views / Nodes) filter these series on `node`, as
+  # node-exporter and kube-state-metrics series already carry it.
+  scrapeConfigs:
+    kubernetes-nodes:
+      post_relabel_configs: |
+        - source_labels: [__meta_kubernetes_node_name]
+          target_label: node
+    kubernetes-nodes-cadvisor:
+      post_relabel_configs: |
+        - source_labels: [__meta_kubernetes_node_name]
+          target_label: node
   # Targets that prometheus.io annotations can't describe (docs/observability.md).
   # Everything else is scraped through annotations on pods and Services.
   extraScrapeConfigs: |
