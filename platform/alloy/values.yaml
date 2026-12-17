@@ -391,6 +391,7 @@ alloy-gateway:
 # Public and LAN host for the Faro SDK. *.webwizardssoftware.com is covered by
 # the wildcard certificate and the wildcard DNS record.
 routes:
+  links: false   # Faro ingest endpoint, not a page to open from Argo CD
   backend:
     name: alloy-gateway
     port: 12347
