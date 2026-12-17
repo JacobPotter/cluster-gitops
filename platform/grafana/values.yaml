@@ -33,6 +33,10 @@ grafana:
           url: http://prometheus-server
           isDefault: true
           jsonData:
+            # Prometheus' scrape interval (global scrape_interval, 1m). Grafana
+            # assumes 15s otherwise, so $__rate_interval can be 1m: one sample,
+            # and every rate() panel (Node Exporter Full CPU) comes back empty.
+            timeInterval: 1m
             # Exemplars carry the OTel trace_id: link them to the trace.
             exemplarTraceIdDestinations:
               - name: trace_id
