@@ -175,6 +175,27 @@ newsletter:
         cpu: 200m
         memory: 128Mi
 
+# Google and GitHub sign-in for user accounts (JacobPotter/poke-db#178). The API
+# turns each provider on only when both its client ID and secret are set, so it
+# starts without them and offers email/password sign-in alone. Previews disable
+# it (values-preview.yaml), so they never get these credentials.
+#
+# Vault KV secret/poke-db/oauth holds OAUTH_GOOGLE_CLIENT_ID,
+# OAUTH_GOOGLE_CLIENT_SECRET, OAUTH_GITHUB_CLIENT_ID and OAUTH_GITHUB_CLIENT_SECRET.
+# The API builds redirect URLs from NEWSLETTER_BASE_URL, so register these
+# callback URLs with the OAuth apps:
+#   Google: https://poke-db.webwizardssoftware.com/api/v1/account/oauth/google/callback
+#   GitHub: https://poke-db.webwizardssoftware.com/api/v1/account/oauth/github/callback
+oauth:
+  enabled: true
+  # Added to vault.secrets only when OAuth is enabled.
+  vaultSecret:
+    name: oauth-secret
+    path: poke-db/oauth
+    rolloutRestartTargets:
+      - kind: Deployment
+        name: api
+
 # Ingestion worker pool (JacobPotter/poke-db#72). PokeAPI rate limiting is per
 # pod (20/s burst 5), so the effective upstream rate scales with replicas.
 worker:
