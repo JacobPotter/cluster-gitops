@@ -1,6 +1,7 @@
 # Installs k3s as k3s_role (server or agent) on a node and waits for it to be
 # Ready. Never uninstalls anything. On an existing install it updates the
-# config and the kubelet drop-ins, and restarts k3s if either changed.
+# config and the kubelet drop-ins (image GC, kubelet-system-reserved.yml), and
+# restarts k3s if any changed.
 #
 # Inputs: k3s_role, k3s_node_name (default: inventory_hostname),
 # k3s_node_labels (default: none). Agents also read the join token from
@@ -127,6 +128,9 @@
       imageGCLowThresholdPercent: {{ kubelet_image_gc.low_threshold_percent }}
   register: k3s_kubelet_dropin
 
+- name: Configure the kubelet memory reservation
+  ansible.builtin.include_tasks: kubelet-system-reserved.yml
+
 - name: Download the k3s installer
   ansible.builtin.get_url:
     url: https://get.k3s.io
@@ -152,7 +156,7 @@
     state: restarted
   when:
     - k3s_binary.stat.exists
-    - k3s_config_file is changed or k3s_kubelet_dropin is changed
+    - k3s_config_file is changed or k3s_kubelet_dropin is changed or kubelet_reserved_changed | bool
 
 - name: Wait for the node to be Ready
   ansible.builtin.command:
