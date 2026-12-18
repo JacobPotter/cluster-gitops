@@ -1,0 +1,44 @@
+# Kubelet systemReserved memory, for nodes that run something besides k3s that
+# needs a fixed share of RAM (VMs on libvirt_hosts). The kubelet subtracts it
+# from the node's allocatable memory, so the scheduler doesn't place pods into
+# memory the VMs use. Set kubelet_system_reserved_memory (a Kubernetes quantity,
+# e.g. 16Gi) in host_vars; unset removes the drop-in.
+#
+# Shared by install-k3s.yml (so a rebuilt node gets it back) and
+# libvirt-host.yml. Registers kubelet_reserved_dropin; the caller restarts k3s
+# when it changed, because the kubelet reads drop-ins only at start.
+
+- name: Create the kubelet config drop-in directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the kubelet systemReserved drop-in
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/60-system-reserved.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by Ansible (kubelet_system_reserved_memory in host_vars).
+      apiVersion: kubelet.config.k8s.io/v1beta1
+      kind: KubeletConfiguration
+      systemReserved:
+        memory: {{ kubelet_system_reserved_memory }}
+  when: kubelet_system_reserved_memory is defined
+  register: kubelet_reserved_dropin
+
+- name: Remove the kubelet systemReserved drop-in
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/60-system-reserved.conf
+    state: absent
+  when: kubelet_system_reserved_memory is not defined
+  register: kubelet_reserved_dropin_removed
+
+- name: Record whether the reservation changed
+  ansible.builtin.set_fact:
+    kubelet_reserved_changed: >-
+      {{ (kubelet_reserved_dropin is changed) or (kubelet_reserved_dropin_removed is changed) }}

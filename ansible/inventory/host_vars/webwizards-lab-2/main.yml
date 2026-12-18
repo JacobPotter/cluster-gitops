@@ -26,3 +26,15 @@ root_lv:
 # Loki, Tempo) lives here: the large NVMe disk, not the server's root (#118).
 k3s_node_labels:
   webwizardssoftware.com/observability: "true"
+
+# KVM host (libvirt-host.yml). VM disks and ISOs live on their own LV at
+# /var/lib/libvirt/images so they can't fill / (k3s images, observability
+# volumes). Sized for 1-2 VMs; grow it here (never shrinks) and re-run.
+libvirt_images_lv:
+  vg: ubuntu-vg
+  lv: libvirt-images
+  size: 60g
+
+# Memory the kubelet keeps out of allocatable for the VMs (and the OS), so pods
+# aren't scheduled into it. Keep total VM RAM within this.
+kubelet_system_reserved_memory: 16Gi
