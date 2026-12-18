@@ -55,6 +55,18 @@ env:
         key: {{ . }}
         optional: true
   {{- end }}
+  {{- end }}
+  {{- if .Values.oauth.enabled }}
+  {{- /* Optional, so a missing Vault secret or key can't stop the API: it
+  only offers a provider whose client ID and secret are both set. */}}
+  {{- range list "OAUTH_GOOGLE_CLIENT_ID" "OAUTH_GOOGLE_CLIENT_SECRET" "OAUTH_GITHUB_CLIENT_ID" "OAUTH_GITHUB_CLIENT_SECRET" }}
+  - name: {{ . }}
+    valueFrom:
+      secretKeyRef:
+        name: {{ $.Values.oauth.vaultSecret.name }}
+        key: {{ . }}
+        optional: true
+  {{- end }}
 {{- end }}
 {{- if .Values.newsletter.enabled }}
 envFrom:

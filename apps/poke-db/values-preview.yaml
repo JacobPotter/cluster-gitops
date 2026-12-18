@@ -21,6 +21,11 @@ namespace:
 newsletter:
   enabled: false
 
+# No Google or GitHub sign-in in previews: their callback URLs are not
+# registered with the OAuth apps, and no secret/poke-db/oauth sync.
+oauth:
+  enabled: false
+
 # A single Postgres instance per preview: a replica only adds failover, which
 # short-lived previews do not need, and would double the database footprint.
 postgres:
