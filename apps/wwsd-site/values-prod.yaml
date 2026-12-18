@@ -13,8 +13,16 @@ contact:
 # page. The pods keep running and promotions keep updating them. To bring the
 # site back, restore the hosts below (delete these overrides) and remove the
 # site from platform/maintenance/values.yaml in the same change.
+#
+# Meanwhile the live site is previewed on the LAN only, over plain HTTP, at
+# http://wwsd.webwizards-lab (k8s-gateway answers the name from the route). Its
+# contact form sends real email through the production mailbox. Keep or drop
+# this host when the public hosts come back.
 routes:
   public:
     hosts: []
+  lan:
+    hosts:
+      - wwsd.webwizards-lab
 apexRedirect:
   enabled: false

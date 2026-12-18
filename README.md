@@ -596,7 +596,9 @@ Save, then reconnect a client (or renew its lease) and run `scripts/verify-lan-d
 - **Public HTTP Redirection**: Port 80 requests for `*.webwizardssoftware.com` are upgraded via Gateway API
   `RequestRedirect` filter to `https://` with HTTP 301.
 - **Web Wizards Site**: `www.webwizardssoftware.com` goes to `web`, except `/api/contact`, which goes to `contact`. The
-  apex `webwizardssoftware.com` redirects (301) to the same path on `www`.
+  apex `webwizardssoftware.com` redirects (301) to the same path on `www`. While both hosts serve the maintenance
+  page, production is previewed on the LAN only at `http://wwsd.webwizards-lab` (same `web`/`contact` split, real
+  contact email).
 - **Internal LAN Traffic (`*.webwizards-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
   Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
 
