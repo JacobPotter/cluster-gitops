@@ -26,3 +26,12 @@ root_lv:
 # Loki, Tempo) lives here: the large NVMe disk, not the server's root (#118).
 k3s_node_labels:
   webwizardssoftware.com/observability: "true"
+
+# 1 TB WD Blue HDD (SATA) for backups and bulk data, not Kubernetes volumes.
+# Blank disk: prepare-node.yml creates the ext4 filesystem on first run and
+# never reformats it afterwards. nofail keeps the node booting without it.
+extra_disks:
+  - device: /dev/disk/by-id/ata-WDC_WD10EZEX-00BBHA0_WD-WCC6Y4HUA3E9
+    mount: /mnt/hdd
+    fstype: ext4
+    label: hdd

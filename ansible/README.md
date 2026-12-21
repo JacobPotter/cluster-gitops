@@ -21,6 +21,7 @@ reconciled from Git by `bootstrap/`.
   - `node_ip` and `node_hostname`
   - optional `node_static_network` (netplan by default; `manager: networkmanager` plus `connection:` edits an
     existing NetworkManager profile instead) and `root_lv` (grow the root LV)
+  - optional `extra_disks` (blank disks formatted ext4 on first run and mounted, for example `/mnt/hdd`; a disk with partitions is refused)
   - `k3s_node_labels` (placement, see `docs/node-placement.md`)
   - `k3s_node_name`, only when it differs from the host name
 - `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), the kubelet image GC settings (`kubelet_image_gc`, written to every node as a kubelet config drop-in), and the networks.
