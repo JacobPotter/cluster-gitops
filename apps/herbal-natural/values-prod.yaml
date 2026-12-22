@@ -1,4 +1,4 @@
 # Production overrides. Image tags are managed by .github/workflows/promote.yml.
 web:
   image:
-    tag: sha-629648f
+    tag: sha-767ee6a
