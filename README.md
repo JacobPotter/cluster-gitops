@@ -318,7 +318,7 @@ in a password manager. After any change, submit the form once and confirm the em
 The app is not registered in `bootstrap/values.yaml` yet. To turn it on:
 
 1. Run `./scripts/apply-terraform.sh vault-config`, then replace both secrets above.
-2. Push an image to `ghcr.io/jacobpotter/herbal_natural` and set its tag in `apps/herbal-natural/values-prod.yaml`.
+2. Check that the tag in `apps/herbal-natural/values-prod.yaml` is a pushed `ghcr.io/jacobpotter/herbal_natural` image.
 3. Add `herbal-natural-prod` to `bootstrap/values.yaml` (path `apps/herbal-natural`, namespace `herbal-natural`,
    `valueFiles: [values-prod.yaml]`, sync wave 1).
 4. In Wix, allow `http://herbal-natural.webwizards-lab` as a redirect URL for member login.
