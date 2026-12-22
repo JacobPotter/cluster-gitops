@@ -1,8 +1,9 @@
 {{- /*
 Restricts the public (https) route to allowedClientCIDRs. The http listener,
 which serves the LAN route, is already restricted by platform/gateway. Envoy sees
-the real client address (externalTrafficPolicy: Local). Synced before the route,
-so the route is never exposed without it.
+the real client address (externalTrafficPolicy: Local). Keep it in the same sync
+wave as the route: it is not healthy until the route exists, so an earlier wave
+would leave Argo CD waiting forever.
 */ -}}
 {{- if and .Values.allowedClientCIDRs .Values.routes.public.hosts }}
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -11,8 +12,6 @@ metadata:
   name: web-lan-only
   labels:
     {{- include "common.labels" (dict "root" $ "name" "web") | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "-1"
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
