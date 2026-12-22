@@ -1,0 +1,29 @@
+{{- /*
+CloudNativePG Cluster (operator: platform/cloudnative-pg). Medusa connects to
+postgres-rw with the credentials in postgres-app (see vault.secrets).
+*/ -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "postgres") | nindent 4 }}
+spec:
+  instances: 1
+  imageName: {{ include "common.image" .Values.postgres.image }}
+  # A disruption budget on a single instance would block node drains.
+  enablePDB: false
+  bootstrap:
+    initdb:
+      database: {{ .Values.postgres.database }}
+      owner: {{ .Values.postgres.owner }}
+      secret:
+        name: postgres-app
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  affinity:
+    nodeSelector:
+      {{- toYaml .Values.statefulNodeSelector | nindent 6 }}
+  storage:
+    storageClass: {{ .Values.postgres.storageClass }}
+    size: {{ .Values.postgres.storageSize }}

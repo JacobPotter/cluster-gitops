@@ -227,3 +227,57 @@ resource "vault_kv_secret_v2" "ddns" {
     ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
   }
 }
+
+# Medusa (apps/herbal-natural). The secrets and password are generated here.
+ephemeral "random_password" "herbal_natural" {
+  for_each = toset(["jwt", "cookie", "postgres"])
+
+  length  = 48
+  special = false # the database password goes into a URL
+}
+
+resource "vault_kv_secret_v2" "herbal_natural_medusa" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/medusa"
+  data_json_wo = jsonencode({
+    JWT_SECRET    = ephemeral.random_password.herbal_natural["jwt"].result
+    COOKIE_SECRET = ephemeral.random_password.herbal_natural["cookie"].result
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "herbal_natural_postgres" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/postgres"
+  data_json_wo = jsonencode({
+    POSTGRES_PASSWORD = ephemeral.random_password.herbal_natural["postgres"].result
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# Seeded empty rather than with a placeholder: Medusa turns Stripe on whenever
+# the key is set. Replace both values in Vault.
+resource "vault_kv_secret_v2" "herbal_natural_stripe" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/stripe"
+  data_json_wo = jsonencode({
+    STRIPE_API_KEY        = ""
+    STRIPE_WEBHOOK_SECRET = ""
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}

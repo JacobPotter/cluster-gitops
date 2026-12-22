@@ -1,4 +1,5 @@
-# Service users, one per workload, each attached only to its bucket policy.
+# Service users, one per workload, each attached only to one policy: its bucket's
+# read/write policy unless `policy` names a narrower one.
 # The access key is the user name. The secret lives in Vault (vault_sync.tf)
 # and each user reads it back ephemerally, so a user that is created again
 # (deleted out of band, or MinIO lost its data) always gets the value Vault
@@ -14,6 +15,15 @@ locals {
     "backup-agent" = {
       bucket     = var.backups_bucket
       vault_path = "backup-agent/minio"
+    }
+    "herbal-natural-media" = {
+      bucket     = var.media_bucket
+      vault_path = "herbal-natural/minio"
+    }
+    "herbal-natural-backup" = {
+      bucket     = var.backups_bucket
+      vault_path = "herbal-natural/backup"
+      policy     = minio_iam_policy.herbal_natural_backup.name
     }
   }
 }
@@ -41,5 +51,5 @@ resource "minio_iam_user_policy_attachment" "this" {
   for_each = local.users
 
   user_name   = minio_iam_user.this[each.key].name
-  policy_name = minio_iam_policy.bucket_rw["${each.value.bucket}-rw"].name
+  policy_name = try(each.value.policy, minio_iam_policy.bucket_rw["${each.value.bucket}-rw"].name)
 }

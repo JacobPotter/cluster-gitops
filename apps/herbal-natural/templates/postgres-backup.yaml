@@ -1,0 +1,72 @@
+# Daily logical backup to the MinIO bucket cluster-backups. The MinIO user can
+# only write under herbal-natural/. Restore with pg_restore (see README).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "postgres-backup") | nindent 4 }}
+spec:
+  schedule: {{ .Values.postgres.backup.schedule | quote }}
+  timeZone: {{ .Values.postgres.backup.timeZone }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "common.labels" (dict "root" $ "name" "postgres-backup") | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          initContainers:
+            - name: dump
+              image: {{ include "common.image" .Values.postgres.image }}
+              command:
+                - pg_dump
+                - --format=custom
+                - --host=postgres-rw
+                - --username={{ .Values.postgres.owner }}
+                - --file=/backup/medusa.dump
+                - {{ .Values.postgres.database }}
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres-app
+                      key: password
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload
+              image: {{ include "common.image" .Values.postgres.backup.uploadImage }}
+              command:
+                - sh
+                - -c
+                - >-
+                  aws s3 cp /backup/medusa.dump
+                  "{{ .Values.postgres.backup.destination }}/medusa-$(date -u +%Y-%m-%dT%H%MZ).dump"
+                  --endpoint-url "$S3_ENDPOINT" --only-show-errors
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: AWS_DEFAULT_REGION
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: S3_REGION
+              envFrom:
+                - secretRef:
+                    name: backup-s3
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: 2Gi

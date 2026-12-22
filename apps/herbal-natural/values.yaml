@@ -1,5 +1,5 @@
-# Shared defaults for the Herbal Natural storefront.
-# Environment files: values-prod.yaml (image tag).
+# Shared defaults for the Herbal Natural storefront and its Medusa backend.
+# Environment files: values-prod.yaml (image tags).
 
 web:
   image:
@@ -15,6 +15,74 @@ web:
     SITE_NAME: Herbal Natural
     # Base URL for page metadata. Keep in step with routes below.
     SITE_URL: https://herbal.webwizardssoftware.com
+
+# Medusa commerce backend (templates/medusa.yaml). The storefront does not use it yet.
+medusa:
+  image:
+    repository: ghcr.io/jacobpotter/herbal_natural-medusa
+    tag: latest
+  # Idles around 330Mi with the server and workers in one process.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+  env:
+    STORE_CORS: https://herbal.webwizardssoftware.com
+    ADMIN_CORS: https://herbal-api.webwizardssoftware.com
+    AUTH_CORS: https://herbal-api.webwizardssoftware.com,https://herbal.webwizardssoftware.com
+    # Public base URL of uploaded files (the /herbal-media rule in templates/api-routes.yaml).
+    S3_FILE_URL: https://herbal-api.webwizardssoftware.com/herbal-media
+
+# Admin, API and uploaded files (templates/api-routes.yaml). Only the Stripe
+# webhook path is open to the internet. This list is separate from
+# allowedClientCIDRs so that making the shop public leaves the admin restricted.
+api:
+  host: herbal-api.webwizardssoftware.com
+  allowedClientCIDRs:
+    - 192.168.0.0/24
+  webhookPath: /hooks/payment/stripe_stripe
+  mediaPath: /herbal-media
+
+# CloudNativePG Cluster (templates/postgres.yaml). One instance: there is one
+# stateful node, and backups go to MinIO (templates/postgres-backup.yaml).
+postgres:
+  image:
+    repository: ghcr.io/cloudnative-pg/postgresql
+    # Bump by hand; CNPG reads the major version from the tag.
+    tag: 16.16-202612070809-standard-trixie
+  # Also in the vault secrets below (username and DATABASE_URL). Fixed at initdb.
+  database: medusa
+  owner: medusa
+  storageClass: local-path-postgres
+  storageSize: 5Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+  backup:
+    schedule: "15 7 * * *"
+    timeZone: Etc/UTC
+    # Objects under this prefix expire with the bucket's lifecycle rule (terraform/modules/minio).
+    destination: s3://cluster-backups/herbal-natural
+    uploadImage:
+      repository: amazon/aws-cli
+      tag: 2.43.5
+
+# Events, workflows, cache and locks for Medusa.
+redis:
+  image:
+    repository: redis
+    tag: 7-alpine
+  storageSize: 1Gi
+  maxMemory: 256mb
+
+# Volumes are node-local (docs/node-placement.md).
+statefulNodeSelector:
+  webwizardssoftware.com/stateful: "true"
 
 # The GHCR package is private; the pull secret is synced from Vault (see vault below).
 imagePullSecrets:
@@ -50,6 +118,60 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: web
+    # Seeded by terraform/vault-config: JWT_SECRET and COOKIE_SECRET.
+    - name: medusa-secrets
+      path: herbal-natural/medusa
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    # Seeded with empty values, which leaves Stripe off. Set STRIPE_API_KEY and
+    # STRIPE_WEBHOOK_SECRET in Vault.
+    - name: medusa-stripe
+      path: herbal-natural/stripe
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    # Both Secrets below come from POSTGRES_PASSWORD, so the role and Medusa agree.
+    - name: postgres-app
+      path: herbal-natural/postgres
+      type: kubernetes.io/basic-auth
+      destinationLabels:
+        cnpg.io/reload: "true"
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          username:
+            text: medusa
+          password:
+            text: '{{ get .Secrets "POSTGRES_PASSWORD" }}'
+    - name: medusa-database
+      path: herbal-natural/postgres
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          DATABASE_URL:
+            text: 'postgres://medusa:{{ get .Secrets "POSTGRES_PASSWORD" }}@postgres-rw:5432/medusa?sslmode=disable'
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    # MinIO users and their Vault paths come from terraform/minio-config.
+    - name: medusa-s3
+      path: herbal-natural/minio
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    - name: backup-s3
+      path: herbal-natural/backup
+      transformation:
+        excludeRaw: true
 
 # The https listener is open to the internet, so the public hostname has its own
 # allow list (templates/lan-only.yaml). On the LAN, Blocky resolves it to the
