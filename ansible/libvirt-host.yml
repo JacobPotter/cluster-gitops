@@ -1,0 +1,50 @@
+# Sets up the libvirt_hosts as KVM hypervisors (QEMU + libvirt, headless) for
+# Virt-Manager on the Mac. NON-DESTRUCTIVE and safe to re-run: it never removes
+# VMs, disks, networks or pools.
+#
+# On a k3s node it also writes the kubelet memory reservation
+# (kubelet_system_reserved_memory) and, if that changed, restarts k3s once and
+# waits for the node to be Ready (pods keep running).
+#
+#   ansible-playbook libvirt-host.yml --check --diff    # review first
+#   ansible-playbook libvirt-host.yml
+#
+# See ansible/README.md ("VMs on webwizards-lab-2").
+
+- name: Configure the KVM hosts
+  hosts: libvirt_hosts
+  become: true
+  tasks:
+    - name: Install and configure libvirt
+      ansible.builtin.include_tasks: tasks/libvirt.yml
+
+    - name: Reserve kubelet memory for the VMs
+      when: inventory_hostname in groups['k3s_cluster']
+      block:
+        - name: Configure the kubelet memory reservation
+          ansible.builtin.include_tasks: tasks/kubelet-system-reserved.yml
+
+        - name: Restart k3s to apply the reservation
+          ansible.builtin.systemd_service:
+            name: "{{ 'k3s' if inventory_hostname in groups['k3s_server'] else 'k3s-agent' }}"
+            state: restarted
+          when: kubelet_reserved_changed | bool
+
+        - name: Wait for the node to be Ready
+          ansible.builtin.command:
+            argv:
+              - k3s
+              - kubectl
+              - wait
+              - --for=condition=Ready
+              - "node/{{ k3s_node_name | default(inventory_hostname) }}"
+              - --timeout=10s
+          delegate_to: "{{ k3s_server_host }}"
+          register: libvirt_node_ready
+          until: libvirt_node_ready.rc == 0
+          retries: 30
+          delay: 10
+          changed_when: false
+          when:
+            - not ansible_check_mode
+            - kubelet_reserved_changed | bool

@@ -1,6 +1,6 @@
 # Cluster nodes (Ansible)
 
-Two playbooks manage the k3s nodes. Everything after Argo CD (MetalLB, Envoy Gateway, Vault, VSO, platform, apps) is
+These playbooks manage the k3s nodes. Everything after Argo CD (MetalLB, Envoy Gateway, Vault, VSO, platform, apps) is
 reconciled from Git by `bootstrap/`.
 
 | Playbook | Destructive | Use it to |
@@ -8,15 +8,16 @@ reconciled from Git by `bootstrap/`.
 | `join-agent.yml` | No | Add agents to the running cluster, and keep the existing nodes' host config, firewall, k3s config and labels in sync. Safe to re-run. |
 | `rebuild.yml` | **Yes** (`k3s` tag) | Wipe every node and build a fresh cluster (one server, the rest agents), then bootstrap Argo CD and Vault. |
 | `users.yml` | No | Make `ww-user` a key-only admin on every node: create it if missing, authorize the SSH keys, passwordless sudo, locked password, key-only SSH. Run it once with `-K` on each new host. Safe to re-run. |
+| `libvirt-host.yml` | No | Make the `libvirt_hosts` KVM hypervisors (QEMU + libvirt, headless) for Virt-Manager on the Mac. Safe to re-run. See [VMs on webwizards-lab-2](#vms-on-webwizards-lab-2). |
 
 ## Nodes
 
 | Host | Group | IP | Kubernetes node name | Notes |
 |---|---|---|---|---|
 | `webwizards-lab-1` | `k3s_server` | `192.168.0.213` | `potter-dev-lab` | Ollama (GPU) on the host; holds the stateful volumes |
-| `webwizards-lab-2` | `k3s_agent` | `192.168.0.49` (static) | `webwizards-lab-2` | i7 10th gen, 64 GB, NVMe. Preferred cluster-init server once the cluster moves to etcd (#130/#131) |
+| `webwizards-lab-2` | `k3s_agent` | `192.168.0.49` (static) | `webwizards-lab-2` | i7 10th gen, 64 GB, NVMe. KVM host (`libvirt_hosts`). Preferred cluster-init server once the cluster moves to etcd (#130/#131) |
 
-- `inventory/hosts.yml` defines the groups: `k3s_server` (exactly one, SQLite), `k3s_agent`, and `k3s_cluster` (both).
+- `inventory/hosts.yml` defines the groups: `k3s_server` (exactly one, SQLite), `k3s_agent`, and `k3s_cluster` (both); `libvirt_hosts` lists the KVM hosts (`libvirt-host.yml`).
 - `inventory/host_vars/<host>/main.yml` holds each node's settings:
   - `node_ip` and `node_hostname`
   - optional `node_static_network` (netplan by default; `manager: networkmanager` plus `connection:` edits an
@@ -25,6 +26,9 @@ reconciled from Git by `bootstrap/`.
     this, without the rest of node setup
   - `k3s_node_labels` (placement, see `docs/node-placement.md`)
   - `k3s_node_name`, only when it differs from the host name
+  - `kubelet_system_reserved_memory` (optional): kubelet `systemReserved` memory, written as a drop-in by
+    `install-k3s.yml` and `libvirt-host.yml` (`tasks/kubelet-system-reserved.yml`)
+  - `libvirt_images_lv` (KVM hosts): the LV mounted at `/var/lib/libvirt/images`
 - `inventory/group_vars/all/main.yml` holds the versions (`k3s_version`, `argocd_version`), the server flags (`k3s_config`), the kubelet image GC settings (`kubelet_image_gc`, written to every node as a kubelet config drop-in), and the networks.
 
 **Node name vs host name.** `webwizards-lab-1` was called `potter-dev-lab`. Every existing local-path PV is bound to
@@ -134,6 +138,43 @@ ansible-playbook users.yml -l webwizards-lab-1 -e ansible_user=jlp5353 -K --ask-
 After that no playbook needs `-K`. To revert, give `ww-user` a password on each node that never had one
 (`sudo passwd ww-user`), set `admin_user_passwordless_sudo: false` and re-run.
 
+## VMs on webwizards-lab-2
+
+`webwizards-lab-2` runs QEMU/KVM + libvirt next to k3s. It's headless: Virt-Manager runs on the Mac and connects over
+SSH as `ww-user`, the same key Ansible uses.
+
+```bash
+ansible-playbook libvirt-host.yml --check --diff
+ansible-playbook libvirt-host.yml
+```
+
+`libvirt-host.yml` (`tasks/libvirt.yml`):
+
+- creates `libvirt_images_lv` (60G, `ubuntu-vg/libvirt-images`), ext4, mounted at `/var/lib/libvirt/images`, so VM disks
+  can't fill `/`. To grow it, raise `size` and re-run; it never shrinks
+- installs `qemu-system-x86`, `libvirt-daemon-system`, `ovmf` (UEFI), `swtpm` (TPM) and enables libvirt
+- adds `ww-user` to `libvirt` and `kvm`, so `qemu:///system` needs no sudo
+- defines, autostarts and starts the `default` NAT network (`virbr0`, `192.168.122.0/24`) and the `default` storage
+  pool on `/var/lib/libvirt/images`
+- adds ufw rules for the VMs (DHCP/DNS in on `virbr0`, routed traffic to and from `192.168.122.0/24`); add-only, like
+  `firewall.yml`
+- writes the kubelet `systemReserved` drop-in from `kubelet_system_reserved_memory` (16Gi). If it changed, k3s-agent
+  restarts once. Keep the VMs' total RAM within it, or pods and VMs compete for the 64 GB
+
+On the Mac:
+
+```bash
+brew install virt-manager
+virt-manager -c qemu+ssh://ww-user@192.168.0.49/system
+```
+
+Or use File → Add Connection: QEMU/KVM, "Connect to remote host over SSH", user `ww-user`, host `192.168.0.49`. Put ISOs in
+`/var/lib/libvirt/images` (`scp` them, or `wget` on the node).
+
+VMs are NAT-only: they reach the LAN and the internet, but the LAN reaches them only through the node, for example
+`ssh -J ww-user@192.168.0.49 user@192.168.122.x`. Forward a port, or add a bridge on `eno1`, only if a VM needs a LAN
+address.
+
 ## Full rebuild
 
 `rebuild.yml` runs these plays:
@@ -184,6 +225,6 @@ sudo sh -c 'ls -la /home/k3s-postgres && rm -rf /home/k3s-postgres/pvc-*'
 ```bash
 cd ansible
 ansible-galaxy collection install -r requirements.yml
-ansible-playbook rebuild.yml --syntax-check && ansible-playbook join-agent.yml --syntax-check && ansible-playbook users.yml --syntax-check
-ansible-lint rebuild.yml join-agent.yml users.yml
+ansible-playbook rebuild.yml --syntax-check && ansible-playbook join-agent.yml --syntax-check && ansible-playbook users.yml --syntax-check && ansible-playbook libvirt-host.yml --syntax-check
+ansible-lint rebuild.yml join-agent.yml users.yml libvirt-host.yml
 ```

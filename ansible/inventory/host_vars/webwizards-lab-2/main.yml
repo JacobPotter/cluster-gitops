@@ -27,6 +27,18 @@ root_lv:
 k3s_node_labels:
   webwizardssoftware.com/observability: "true"
 
+# KVM host (libvirt-host.yml). VM disks and ISOs live on their own LV at
+# /var/lib/libvirt/images so they can't fill / (k3s images, observability
+# volumes). Sized for 1-2 VMs; grow it here (never shrinks) and re-run.
+libvirt_images_lv:
+  vg: ubuntu-vg
+  lv: libvirt-images
+  size: 60g
+
+# Memory the kubelet keeps out of allocatable for the VMs (and the OS), so pods
+# aren't scheduled into it. Keep total VM RAM within this.
+kubelet_system_reserved_memory: 16Gi
+
 # 1 TB WD Blue HDD (SATA) for backups and bulk data, not Kubernetes volumes.
 # Blank disk: prepare-node.yml creates the ext4 filesystem on first run and
 # never reformats it afterwards. nofail keeps the node booting without it.

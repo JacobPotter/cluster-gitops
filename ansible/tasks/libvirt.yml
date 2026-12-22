@@ -1,0 +1,229 @@
+# QEMU/KVM + libvirt on a libvirt_hosts node. Headless: Virt-Manager runs on
+# the Mac and connects with qemu+ssh://<admin_user>@<node_ip>/system.
+# Idempotent and non-destructive: it never deletes VMs, disks, networks or
+# pools, and never shrinks the images LV.
+
+- name: Count CPU virtualization flags
+  ansible.builtin.command: grep -c -E '(vmx|svm)' /proc/cpuinfo
+  register: libvirt_cpu_flags
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check the CPU supports hardware virtualization
+  ansible.builtin.assert:
+    that: libvirt_cpu_flags.stdout | int > 0
+    fail_msg: "{{ inventory_hostname }} has no vmx/svm CPU flag: enable VT-x/AMD-V in the BIOS."
+    quiet: true
+
+- name: Check for an existing libvirt install
+  ansible.builtin.stat:
+    path: /usr/bin/virsh
+  register: libvirt_virsh
+
+# In check mode nothing is installed or created, so tasks that need the LV or
+# virsh only run when they already exist.
+- name: Set libvirt facts
+  ansible.builtin.set_fact:
+    libvirt_images_dir: /var/lib/libvirt/images
+    libvirt_can_run: "{{ not ansible_check_mode or libvirt_virsh.stat.exists }}"
+
+# Storage first, so the images directory is never populated on /.
+- name: Configure the VM images volume
+  when: libvirt_images_lv is defined
+  block:
+    - name: Create the images logical volume
+      community.general.lvol:
+        vg: "{{ libvirt_images_lv.vg }}"
+        lv: "{{ libvirt_images_lv.lv }}"
+        size: "{{ libvirt_images_lv.size }}"
+        resizefs: true
+        shrink: false
+      register: libvirt_lv
+
+    - name: Create the images filesystem
+      community.general.filesystem:
+        dev: "/dev/{{ libvirt_images_lv.vg }}/{{ libvirt_images_lv.lv }}"
+        fstype: ext4
+      when: not (ansible_check_mode and libvirt_lv is changed)
+
+    - name: Check nothing is in the images directory on /
+      ansible.builtin.find:
+        paths: "{{ libvirt_images_dir }}"
+        file_type: any
+        hidden: true
+      register: libvirt_images_existing
+
+    - name: Read the images mount
+      ansible.builtin.command: findmnt --noheadings --output SOURCE {{ libvirt_images_dir }}
+      register: libvirt_images_findmnt
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # Mounting over existing files would hide them (and the disk space they use).
+    - name: Refuse to mount over existing images
+      ansible.builtin.assert:
+        that: libvirt_images_findmnt.rc == 0 or libvirt_images_existing.matched == 0
+        fail_msg: >-
+          {{ libvirt_images_dir }} on {{ inventory_hostname }} has files but no
+          mount. Move them aside before mounting the images LV over it.
+        quiet: true
+
+    - name: Mount the images volume
+      ansible.posix.mount:
+        path: "{{ libvirt_images_dir }}"
+        src: "/dev/{{ libvirt_images_lv.vg }}/{{ libvirt_images_lv.lv }}"
+        fstype: ext4
+        opts: defaults
+        state: mounted
+      when: not (ansible_check_mode and libvirt_lv is changed)
+
+- name: Set the images directory permissions
+  ansible.builtin.file:
+    path: "{{ libvirt_images_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+
+- name: Install QEMU/KVM and libvirt
+  ansible.builtin.apt:
+    name:
+      - qemu-system-x86
+      - qemu-utils
+      - libvirt-daemon-system
+      - libvirt-clients
+      - ovmf            # UEFI guests
+      - swtpm           # virtual TPM (e.g. Windows 11)
+      - swtpm-tools
+      - dnsmasq-base    # DHCP/DNS for the NAT network
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check /dev/kvm exists
+  ansible.builtin.stat:
+    path: /dev/kvm
+  register: libvirt_kvm_dev
+  when: libvirt_can_run
+
+- name: Check KVM is available
+  ansible.builtin.assert:
+    that: libvirt_kvm_dev.stat.exists
+    fail_msg: "/dev/kvm is missing on {{ inventory_hostname }}: enable VT-x in the BIOS, or load kvm_intel."
+    quiet: true
+  when: libvirt_can_run
+
+# Ubuntu runs the monolithic libvirtd; fall back to the modular daemons if a
+# later release switches.
+- name: Read the systemd units
+  ansible.builtin.service_facts:
+  when: libvirt_can_run
+
+- name: Enable libvirtd
+  ansible.builtin.systemd_service:
+    name: libvirtd.service
+    enabled: true
+    state: started
+  when:
+    - libvirt_can_run
+    - "'libvirtd.service' in ansible_facts.services"
+
+- name: Enable the modular libvirt daemons
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [virtqemud.socket, virtnetworkd.socket, virtstoraged.socket, virtlogd.socket]
+  when:
+    - libvirt_can_run
+    - "'libvirtd.service' not in ansible_facts.services"
+
+# The libvirt group reaches qemu:///system without sudo (the Mac's qemu+ssh
+# connection). Root-equivalent, like admin_user's passwordless sudo.
+- name: Add the admin user to the libvirt and kvm groups
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: [libvirt, kvm]
+    append: true
+  when: libvirt_can_run
+
+- name: Configure the default NAT network and storage pool
+  when: libvirt_can_run
+  block:
+    - name: Read the default network
+      ansible.builtin.command: virsh -c qemu:///system net-info default
+      register: libvirt_net
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Define the default network
+      ansible.builtin.command: virsh -c qemu:///system net-define /usr/share/libvirt/networks/default.xml
+      changed_when: true
+      when: libvirt_net.rc != 0
+
+    - name: Autostart the default network
+      ansible.builtin.command: virsh -c qemu:///system net-autostart default
+      changed_when: true
+      when: libvirt_net.rc != 0 or not (libvirt_net.stdout is search('Autostart:\s+yes'))
+
+    - name: Start the default network
+      ansible.builtin.command: virsh -c qemu:///system net-start default
+      changed_when: true
+      when: libvirt_net.rc != 0 or not (libvirt_net.stdout is search('Active:\s+yes'))
+
+    - name: Read the default storage pool
+      ansible.builtin.command: virsh -c qemu:///system pool-info default
+      register: libvirt_pool
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Define the default storage pool
+      ansible.builtin.command:
+        argv: [virsh, -c, "qemu:///system", pool-define-as, default, dir, --target, "{{ libvirt_images_dir }}"]
+      changed_when: true
+      when: libvirt_pool.rc != 0
+
+    - name: Autostart the default storage pool
+      ansible.builtin.command: virsh -c qemu:///system pool-autostart default
+      changed_when: true
+      when: libvirt_pool.rc != 0 or not (libvirt_pool.stdout is search('Autostart:\s+yes'))
+
+    - name: Start the default storage pool
+      ansible.builtin.command: virsh -c qemu:///system pool-start default
+      changed_when: true
+      when: libvirt_pool.rc != 0 or not (libvirt_pool.stdout is search('State:\s+running'))
+
+# Add-only, like firewall.yml; a host with ufw inactive gets the rules for when
+# it is enabled. ufw's INPUT deny would block DHCP/DNS from the VMs to
+# libvirt's dnsmasq, and its FORWARD DROP the VMs' NAT egress. br_netfilter
+# (prepare-node.yml) also sends VM-to-VM traffic on virbr0 through FORWARD.
+- name: Check ufw is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: libvirt_ufw
+
+- name: Configure ufw for the VMs
+  when: libvirt_ufw.stat.exists
+  block:
+    - name: Allow the VMs to reach the host on virbr0 (DHCP, DNS)
+      community.general.ufw:
+        rule: allow
+        interface: virbr0
+        direction: in
+        comment: libvirt NAT network
+
+    - name: Allow forwarded traffic to and from the VMs
+      community.general.ufw:
+        rule: allow
+        route: true
+        from_ip: "{{ item.from }}"
+        to_ip: "{{ item.to }}"
+        comment: libvirt NAT network
+      loop:
+        - { from: 192.168.122.0/24, to: any }
+        - { from: any, to: 192.168.122.0/24 }
