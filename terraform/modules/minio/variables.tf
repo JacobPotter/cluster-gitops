@@ -51,3 +51,9 @@ variable "vault_kv_mount" {
   type        = string
   default     = "secret"
 }
+
+variable "media_bucket" {
+  description = "Bucket for Herbal Natural product images, readable without credentials."
+  type        = string
+  default     = "herbal-media"
+}

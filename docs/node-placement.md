@@ -37,6 +37,8 @@ Labels describe a node's role, not its name (`docs/terraform-iac-roadmap.md`: no
 | Open WebUI | `open-webui-data`, 10Gi `local-path` | `ollama` | `apps/open-webui/values.yaml` `nodeSelector` | Reaches Ollama at `status.hostIP` |
 | poke-db Postgres (CNPG, 2 instances in prod, 1 in previews) | 2Gi per instance, `local-path-postgres` | `stateful` | `apps/poke-db/values.yaml` `postgres.nodeSelector` (rendered as `spec.affinity.nodeSelector`) | Node-bound volumes |
 | poke-db Redis | `redis-pvc`, 2Gi `local-path` | `stateful` | `apps/poke-db/values.yaml` `redis.nodeSelector` | Node-bound volume; holds the ingestion stream |
+| Herbal Natural Postgres (CNPG, 1 instance) | 5Gi, `local-path-postgres` | `stateful` | `apps/herbal-natural/values.yaml` `statefulNodeSelector` | Node-bound volume |
+| Herbal Natural Redis | `redis-pvc`, 1Gi `local-path` | `stateful` | `apps/herbal-natural/values.yaml` `statefulNodeSelector` | Node-bound volume |
 | MinIO | `minio-pvc`, 10Gi `local-path` | `stateful` | `platform/minio/values.yaml` `nodeSelector` | Node-bound volume |
 | Vault | data, 10Gi `local-path` | `stateful` | `platform/vault/values.yaml` `vault.server.nodeSelector` | Node-bound volume (file storage) |
 | Prometheus server | 40Gi `local-path` | `observability` | `platform/prometheus/values.yaml` `prometheus.server.nodeSelector` | Node-bound volume; large disk |

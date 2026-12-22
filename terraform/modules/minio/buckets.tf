@@ -3,7 +3,7 @@
 # not keep AbortIncompleteMultipartUpload rules, so none are declared here.
 
 resource "minio_s3_bucket" "this" {
-  for_each = toset([var.assets_bucket, var.backups_bucket])
+  for_each = toset([var.assets_bucket, var.backups_bucket, var.media_bucket])
 
   bucket = each.key
   acl    = "private"
@@ -46,4 +46,21 @@ resource "minio_ilm_policy" "backups" {
   }
 
   depends_on = [minio_s3_bucket_versioning.backups]
+}
+
+# Product images are public content: anyone who can reach the route may fetch an
+# object, but not list the bucket.
+resource "minio_s3_bucket_policy" "media_public_read" {
+  bucket = minio_s3_bucket.this[var.media_bucket].bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { AWS = ["*"] }
+        Action    = ["s3:GetObject"]
+        Resource  = ["arn:aws:s3:::${minio_s3_bucket.this[var.media_bucket].bucket}/*"]
+      },
+    ]
+  })
 }

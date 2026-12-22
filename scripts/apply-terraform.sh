@@ -166,6 +166,9 @@ VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_kv_secret_v2.wwsd_site_smtp|secret/data/wwsd-site/smtp|.data.data|secret/data/wwsd-site/smtp'
   'module.vault.vault_kv_secret_v2.herbal_natural_ghcr|secret/data/herbal-natural/ghcr|.data.data|secret/data/herbal-natural/ghcr'
   'module.vault.vault_kv_secret_v2.herbal_natural_wix|secret/data/herbal-natural/wix|.data.data|secret/data/herbal-natural/wix'
+  'module.vault.vault_kv_secret_v2.herbal_natural_medusa|secret/data/herbal-natural/medusa|.data.data|secret/data/herbal-natural/medusa'
+  'module.vault.vault_kv_secret_v2.herbal_natural_postgres|secret/data/herbal-natural/postgres|.data.data|secret/data/herbal-natural/postgres'
+  'module.vault.vault_kv_secret_v2.herbal_natural_stripe|secret/data/herbal-natural/stripe|.data.data|secret/data/herbal-natural/stripe'
   'module.vault.vault_kv_secret_v2.ddns|secret/data/dns/ddns|.data.data|secret/data/dns/ddns'
 )
 

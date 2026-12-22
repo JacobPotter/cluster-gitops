@@ -1,6 +1,6 @@
 apiVersion: v2
 name: herbal-natural
-description: Herbal Natural storefront (Next.js on Wix Headless).
+description: Herbal Natural storefront (Next.js) and Medusa backend.
 type: application
 version: 0.1.0
 dependencies:

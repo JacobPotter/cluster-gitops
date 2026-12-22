@@ -1,0 +1,94 @@
+{{- /*
+The Medusa hostname. `api` carries the admin, the APIs and uploaded files and is
+restricted to api.allowedClientCIDRs. `api-webhook` matches only the Stripe
+webhook, which Medusa authenticates by its signature; an exact path wins over
+the prefix on `api`, so that one request type is open to the internet.
+
+All in sync wave 2 with the medusa Service (see medusa.yaml).
+*/ -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    link.argocd.argoproj.io/{{ .Values.api.host }}: https://{{ .Values.api.host }}/app
+spec:
+  parentRefs:
+    - name: envoy-gateway
+      namespace: default
+      sectionName: https
+  hostnames:
+    - {{ .Values.api.host | quote }}
+  rules:
+    # Uploaded files, read straight from MinIO (ReferenceGrant: platform/minio).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.api.mediaPath }}
+          method: GET
+        - path:
+            type: PathPrefix
+            value: {{ .Values.api.mediaPath }}
+          method: HEAD
+      backendRefs:
+        - name: minio
+          namespace: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: medusa
+          port: 80
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: api-lan-only
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api
+  authorization:
+    defaultAction: Deny
+    rules:
+      - action: Allow
+        principal:
+          clientCIDRs:
+            {{- range required "api.allowedClientCIDRs is required" .Values.api.allowedClientCIDRs }}
+            - {{ . | quote }}
+            {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-webhook
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - name: envoy-gateway
+      namespace: default
+      sectionName: https
+  hostnames:
+    - {{ .Values.api.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: {{ .Values.api.webhookPath }}
+          method: POST
+      backendRefs:
+        - name: medusa
+          port: 80

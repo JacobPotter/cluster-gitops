@@ -1,0 +1,45 @@
+# Database migrations, before each new Medusa version starts. A Sync hook rather
+# than PreSync: on the first sync, Postgres and the Secrets have to exist first
+# (wave 0).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: medusa-migrate
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa-migrate") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "common.labels" (dict "root" $ "name" "medusa-migrate") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      securityContext:
+        {{- include "herbal-natural.medusaPodSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "common.image" .Values.medusa.image }}
+          command: ["node_modules/.bin/medusa", "db:migrate"]
+          securityContext:
+            {{- include "herbal-natural.medusaSecurityContext" . | nindent 12 }}
+          {{- include "herbal-natural.medusaEnv" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.medusa.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

@@ -2,3 +2,6 @@
 web:
   image:
     tag: sha-767ee6a
+medusa:
+  image:
+    tag: sha-767ee6a

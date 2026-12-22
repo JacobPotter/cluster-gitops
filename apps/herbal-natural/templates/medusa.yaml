@@ -1,0 +1,65 @@
+{{- /*
+Sync wave 2, after the migration Job (wave 1). The routes to this Service
+(api-routes.yaml) share the wave: an HTTPRoute without its backend is not healthy,
+and Argo CD would wait on it forever in an earlier wave.
+*/ -}}
+{{- define "herbal-natural.medusa" -}}
+image:
+  {{- toYaml .Values.medusa.image | nindent 2 }}
+imagePullSecrets:
+  {{- toYaml .Values.imagePullSecrets | nindent 2 }}
+automountServiceAccountToken: false
+podSecurityContext:
+  {{- include "herbal-natural.medusaPodSecurityContext" . | nindent 2 }}
+securityContext:
+  {{- include "herbal-natural.medusaSecurityContext" . | nindent 2 }}
+ports:
+  - name: http
+    containerPort: 9000
+{{ include "herbal-natural.medusaEnv" . }}
+resources:
+  {{- toYaml .Values.medusa.resources | nindent 2 }}
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 5
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 5
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 5
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 256Mi
+service:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end -}}
+{{- $spec := include "herbal-natural.medusa" . | fromYaml }}
+{{- $args := dict "root" $ "name" "medusa" "spec" $spec }}
+{{- $wave := dict "argocd.argoproj.io/sync-wave" "2" }}
+{{- $deployment := include "common.deployment" $args | fromYaml }}
+{{- $_ := set $deployment.metadata "annotations" $wave }}
+{{- $service := include "common.service" $args | fromYaml }}
+{{- $_ := set $service.metadata "annotations" $wave }}
+{{ toYaml $deployment }}
+---
+{{ toYaml $service }}

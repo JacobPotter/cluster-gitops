@@ -1,0 +1,18 @@
+# Lets the Herbal Natural route serve uploaded files from MinIO
+# (apps/herbal-natural/templates/api-routes.yaml). What anonymous clients may read
+# is set per bucket in terraform/modules/minio.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: herbal-natural-media
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "minio") | nindent 4 }}
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: herbal-natural
+  to:
+    - group: ""
+      kind: Service
+      name: minio

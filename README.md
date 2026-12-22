@@ -29,7 +29,7 @@ cluster-gitops/
 │   │   ├── values-prod.yaml                 # Production image tags (managed by CI)
 │   │   ├── values-preview.yaml              # PR preview overrides (tag/host prefix set by ApplicationSet)
 │   │   └── templates/                       # web (nginx), contact (form email), HTTPRoutes, Vault
-│   ├── herbal-natural/                      # Herbal Natural storefront (Next.js)
+│   ├── herbal-natural/                      # Herbal Natural storefront (Next.js) and Medusa backend
 │   │   ├── values.yaml                      # Shared defaults (image, LAN host, Vault secrets)
 │   │   ├── values-prod.yaml                 # Production image tag
 │   │   └── templates/                       # web, HTTPRoute, Vault
@@ -183,7 +183,7 @@ graph TD
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
   `argocd`, `grafana`, `portfolio`, `wwsd-site`, and `herbal-natural`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, and `secret/herbal-natural/wix`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, and `secret/herbal-natural/stripe`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -314,6 +314,10 @@ in a password manager. After any change, submit the form once and confirm the em
 |---|---|
 | `secret/herbal-natural/ghcr` | `username`, `token` (a GitHub PAT with only `read:packages`) |
 | `secret/herbal-natural/wix` | `WIX_CLIENT_ID` (the Wix headless OAuth client ID) |
+| `secret/herbal-natural/medusa` | `JWT_SECRET`, `COOKIE_SECRET` (generated; changing them signs everyone out) |
+| `secret/herbal-natural/postgres` | `POSTGRES_PASSWORD` (generated; letters and digits only, it goes into a URL) |
+| `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
+| `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
 
 The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
 that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
@@ -322,6 +326,28 @@ URL in Wix.
 
 Merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that repository has the
 variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
+
+**Medusa** serves its admin at `https://herbal-api.webwizardssoftware.com/app`, limited to the LAN. The one exception is
+`POST /hooks/payment/stripe_stripe`, open to the internet and checked by Stripe's signature. Uploaded files are under
+`/herbal-media`. Its Postgres (CloudNativePG, one instance), Redis and migration Job are in `apps/herbal-natural`.
+
+First deployment:
+
+1. `./scripts/apply-terraform.sh` creates the Vault secrets, MinIO bucket and users. Until it has run, the pods wait.
+2. After Argo CD has synced, set up the store (safe to repeat) and create an admin:
+   ```bash
+   kubectl -n herbal-natural exec deploy/medusa -- node_modules/.bin/medusa exec ./src/scripts/setup.js
+   kubectl -n herbal-natural exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>
+   ```
+3. In the Stripe dashboard (test mode), add a webhook endpoint for
+   `https://herbal-api.webwizardssoftware.com/hooks/payment/stripe_stripe` with the events
+   `payment_intent.succeeded`, `payment_intent.amount_capturable_updated`, `payment_intent.payment_failed` and
+   `payment_intent.partially_funded`. Put the secret key and the endpoint's signing secret in
+   `secret/herbal-natural/stripe`; Medusa restarts by itself. Then run the setup command again to offer Stripe.
+
+`postgres-backup` uploads a `pg_dump` to `s3://cluster-backups/herbal-natural/` every day. Its MinIO user can only
+upload, so restoring needs credentials that can read the bucket (`backup-agent`): download a dump, then
+`pg_restore --clean --if-exists -d medusa`. A restore has not been tested yet.
 
 ---
 
@@ -410,11 +436,13 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   |---|---|---|---|---|
   | `poke-assets` | objects under `previews/` expire after 7 days | `poke-db-worker` | `secret/poke-db/minio` | `poke-db-minio-secret` (poke-db and previews) |
   | `cluster-backups` | versioned; objects expire after 30 days, noncurrent versions after 7 | `backup-agent` | `secret/backup-agent/minio` | none yet |
+  | `herbal-media` | objects are readable without credentials | `herbal-natural-media` | `secret/herbal-natural/minio` | `medusa-s3` |
+  | `cluster-backups/herbal-natural/` | as `cluster-backups` | `herbal-natural-backup` (upload only) | `secret/herbal-natural/backup` | `backup-s3` |
 
-  Each user can read and write only its own bucket. A Vault secret holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  Each user can read and write only its own bucket, except `herbal-natural-backup`, which can only upload. A Vault secret holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `S3_ENDPOINT`, `S3_BUCKET` and `S3_REGION`. Vault is the source of each user's secret: Terraform writes a random value
   there (write-only, never in state) and sets the MinIO user from it, so a recreated user always matches Vault. To rotate
-  both users: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`. For `poke-db-minio-secret`,
+  every user: `TF_VAR_credential_version=<n+1> ./scripts/apply-terraform.sh minio-config`. For `poke-db-minio-secret`,
   VSO then restarts `Deployment/api` and `Deployment/worker` through `rolloutRestartTargets`.
 
   **poke-db consumption** (`apps/poke-db`, helper `poke-db.s3Env`): the API and worker Deployments read
