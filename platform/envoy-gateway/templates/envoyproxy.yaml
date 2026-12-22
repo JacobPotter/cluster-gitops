@@ -4,12 +4,19 @@ Telemetry for the Envoy proxies (docs/observability.md):
   Alloy ships it to Loki and Grafana links each line to its trace;
 - tracing: OpenTelemetry to the Alloy gateway, which forwards to Tempo. Envoy
   starts the trace and propagates traceparent to the apps.
+  The destination is a Backend with a DNS name, not the Service: Envoy Gateway
+  marks the Gateway Accepted=False when a telemetry Service has no ready
+  endpoints. That clears the Gateway address and every *.webwizards-lab name
+  stops resolving (platform/dns), so losing alloy-gateway must only lose traces.
 Proxy metrics are already scraped (prometheus.io annotations on :19001).
 */ -}}
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
   name: {{ .Values.envoyProxy.name }}
+  annotations:
+    # After the Backend, before the GatewayClass that references this.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   telemetry:
     accessLog:
@@ -49,9 +56,9 @@ spec:
       provider:
         type: OpenTelemetry
         backendRefs:
-          - name: alloy-gateway
-            namespace: monitoring
-            port: 4317
+          - group: gateway.envoyproxy.io
+            kind: Backend
+            name: {{ .Values.envoyProxy.tracingBackend.name }}
       customTags:
         k8s.pod.name:
           type: Environment

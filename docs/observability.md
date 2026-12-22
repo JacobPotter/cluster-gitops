@@ -30,6 +30,11 @@ The stateful parts run on the node labelled `webwizardssoftware.com/observabilit
 disk), so telemetry never competes with application data for the server's small root disk (#118). Losing that node loses
 telemetry history, not application data. See [node-placement.md](node-placement.md).
 
+Nothing that serves traffic may depend on `alloy-gateway` being up. Envoy reaches it for traces through the
+`alloy-gateway` `Backend` (`platform/envoy-gateway/templates/tracing-backend.yaml`), a DNS name. With a Service
+`backendRefs` entry, Envoy Gateway sets the Gateway to `Accepted=False` when the Service has no ready endpoints, which
+takes every `*.webwizards-lab` name down with it. The same applies to the other `EnvoyProxy` telemetry sinks.
+
 ## Sources
 
 - **Metrics**: Prometheus scrapes every pod or Service annotated `prometheus.io/scrape: "true"` (with `prometheus.io/port`

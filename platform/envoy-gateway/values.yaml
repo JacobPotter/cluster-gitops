@@ -4,6 +4,23 @@ gatewayClassName: eg
 envoyProxy:
   name: proxy-telemetry
   tracingSamplingRate: 100
+  # OTLP/gRPC receiver for the proxy traces (platform/alloy), referenced through
+  # a Backend (templates/tracing-backend.yaml).
+  tracingBackend:
+    name: alloy-gateway
+    hostname: alloy-gateway.monitoring.svc.cluster.local
+    port: 4317
 
 # Values for the upstream gateway-helm chart.
-gateway-helm: {}
+gateway-helm:
+  deployment:
+    pod:
+      annotations:
+        # Restarts the controller when its configuration below changes, so Argo
+        # CD only applies the later sync waves once the new config is running.
+        webwizardssoftware.com/config-revision: enable-backend
+  config:
+    envoyGateway:
+      extensionApis:
+        # Backend resources, for the tracing destination above.
+        enableBackend: true
