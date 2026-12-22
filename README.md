@@ -315,16 +315,10 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/ghcr` | `username`, `token` (a GitHub PAT with only `read:packages`) |
 | `secret/herbal-natural/wix` | `WIX_CLIENT_ID` (the Wix headless OAuth client ID) |
 
-The app is not registered in `bootstrap/values.yaml` yet. To turn it on:
+Member login also needs `http://herbal-natural.webwizards-lab` allowed as a redirect URL in Wix.
 
-1. Run `./scripts/apply-terraform.sh vault-config`, then replace both secrets above.
-2. Check that the tag in `apps/herbal-natural/values-prod.yaml` is a pushed `ghcr.io/jacobpotter/herbal_natural` image.
-3. Add `herbal-natural-prod` to `bootstrap/values.yaml` (path `apps/herbal-natural`, namespace `herbal-natural`,
-   `valueFiles: [values-prod.yaml]`, sync wave 1).
-4. In Wix, allow `http://herbal-natural.webwizards-lab` as a redirect URL for member login.
-
-After that, merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that
-repository has the variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
+Merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that repository has the
+variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
 
 ---
 
@@ -719,6 +713,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `open-webui` | `apps/open-webui` | `open-webui` | 1 |
 | `portfolio-prod` | `apps/portfolio` + `values-prod.yaml` | `portfolio` | 1 |
 | `wwsd-site-prod` | `apps/wwsd-site` + `values-prod.yaml` | `wwsd-site` | 1 |
+| `herbal-natural-prod` | `apps/herbal-natural` + `values-prod.yaml` | `herbal-natural` | 1 |
 | `maintenance` | `platform/maintenance` | `maintenance` | 1 |
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 | `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
