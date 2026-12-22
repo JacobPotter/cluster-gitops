@@ -1,0 +1,18 @@
+{{- /*
+Destination of the proxy traces (templates/envoyproxy.yaml). Envoy resolves the
+name itself, so Envoy Gateway does not look at the Service's endpoints. Needs
+extensionApis.enableBackend (values.yaml).
+*/ -}}
+{{- with .Values.envoyProxy.tracingBackend }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  endpoints:
+    - fqdn:
+        hostname: {{ .hostname }}
+        port: {{ .port }}
+{{- end }}
