@@ -8,6 +8,7 @@ locals {
     "portfolio-policy"         = "portfolio.hcl"
     "wwsd-site-policy"         = "wwsd-site.hcl"
     "wwsd-site-preview-policy" = "wwsd-site-preview.hcl"
+    "herbal-natural-policy"    = "herbal-natural.hcl"
     "cert-manager-policy"      = "cert-manager.hcl"
     "ddns-policy"              = "ddns.hcl"
   }

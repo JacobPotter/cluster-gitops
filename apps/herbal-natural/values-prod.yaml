@@ -1,0 +1,7 @@
+# Production overrides.
+#
+# sha-0000000 is a placeholder that does not exist. Replace it with a pushed
+# image tag before adding herbal-natural-prod to bootstrap/values.yaml.
+web:
+  image:
+    tag: sha-0000000

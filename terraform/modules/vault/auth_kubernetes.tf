@@ -49,6 +49,11 @@ locals {
       namespaces       = ["wwsd-site-pr-*"]
       policy           = "wwsd-site-preview-policy"
     }
+    "herbal-natural" = {
+      service_accounts = ["herbal-natural-sa"]
+      namespaces       = ["herbal-natural"]
+      policy           = "herbal-natural-policy"
+    }
     "cert-manager" = {
       service_accounts = ["cert-manager"]
       namespaces       = ["cert-manager"]

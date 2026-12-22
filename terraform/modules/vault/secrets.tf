@@ -9,7 +9,7 @@
 #
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
-# apps/portfolio, apps/wwsd-site, platform/minio, platform/argocd/files/notifications.yaml,
+# apps/portfolio, apps/wwsd-site, apps/herbal-natural, platform/minio, platform/argocd/files/notifications.yaml,
 # platform/grafana, platform/cert-manager and platform/dns.
 
 locals {
@@ -135,6 +135,38 @@ resource "vault_kv_secret_v2" "wwsd_site_smtp" {
     SMTP_PASSWORD = local.placeholder
     MAIL_FROM     = local.placeholder
     MAIL_TO       = local.placeholder
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# GHCR pull credentials (a GitHub PAT with only read:packages) and the Wix OAuth
+# client ID for the Herbal Natural storefront. Seeded as placeholders and replaced
+# in Vault; until then the pod cannot pull its image.
+resource "vault_kv_secret_v2" "herbal_natural_ghcr" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/ghcr"
+  data_json_wo = jsonencode({
+    username = local.placeholder
+    token    = local.placeholder
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "herbal_natural_wix" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/wix"
+  data_json_wo = jsonencode({
+    WIX_CLIENT_ID = local.placeholder
   })
   data_json_wo_version = 1
 
