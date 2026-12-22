@@ -397,6 +397,7 @@
       environment: "{{ vault_seed_env | dict2items | selectattr('value') | items2dict }}"
       vars:
         vault_seed_env:
+          TF_VAR_vault_admin_password: "{{ vault_admin_password | default('') }}"
           TF_VAR_poke_db_password: "{{ poke_db_password | default('') }}"
           TF_VAR_minio_root_user: "{{ minio_root_user | default('') }}"
           TF_VAR_minio_root_password: "{{ minio_root_password | default('') }}"

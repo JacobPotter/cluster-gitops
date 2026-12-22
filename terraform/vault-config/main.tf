@@ -1,9 +1,10 @@
-# Vault's in-cluster configuration: KV mount, ACL policies, Kubernetes auth,
-# and seed-once baseline secrets.
+# Vault's in-cluster configuration: KV mount, ACL policies, Kubernetes and
+# userpass auth, and seed-once baseline secrets.
 # Apply with scripts/apply-terraform.sh (ansible/rebuild.yml does this).
 module "vault" {
   source = "../modules/vault"
 
+  admin_password             = var.vault_admin_password
   poke_db_password           = var.poke_db_password
   minio_root_user            = var.minio_root_user
   minio_root_password        = var.minio_root_password

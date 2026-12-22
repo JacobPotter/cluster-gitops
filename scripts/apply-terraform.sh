@@ -22,7 +22,8 @@
 # Token: VAULT_TOKEN from the environment, otherwise .root_token from the keys
 # file written by `vault operator init` (default: .vault-keys.json).
 #
-# Seed values for baseline secrets are read from TF_VAR_poke_db_password,
+# Seed values for the admin user and baseline secrets are read from
+# TF_VAR_vault_admin_password, TF_VAR_poke_db_password,
 # TF_VAR_minio_root_user, TF_VAR_minio_root_password, TF_VAR_github_app_id,
 # TF_VAR_github_app_installation_id, TF_VAR_github_app_private_key,
 # TF_VAR_cert_manager_route53_access_key_id,
@@ -157,6 +158,7 @@ vault_get() { # GET /v1/<path> with the token header from stdin; prints the body
 #   <terraform address> | <Vault API path to probe> | <jq test on the body> | <import id>
 VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_auth_backend.kubernetes|sys/auth|.data["kubernetes/"]|kubernetes'
+  'module.vault.vault_auth_backend.userpass|sys/auth|.data["userpass/"]|userpass'
   'module.vault.vault_mount.kv|sys/mounts|.data["secret/"]|secret'
   'module.vault.vault_kv_secret_v2.poke_db_api|secret/data/poke-db/api|.data.data|secret/data/poke-db/api'
   'module.vault.vault_kv_secret_v2.poke_db_postgres|secret/data/poke-db/postgres|.data.data|secret/data/poke-db/postgres'
