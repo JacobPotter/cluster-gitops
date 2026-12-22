@@ -164,6 +164,8 @@ VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_kv_secret_v2.cert_manager_route53|secret/data/cert-manager/route53|.data.data|secret/data/cert-manager/route53'
   'module.vault.vault_kv_secret_v2.wwsd_site_ghcr|secret/data/wwsd-site/ghcr|.data.data|secret/data/wwsd-site/ghcr'
   'module.vault.vault_kv_secret_v2.wwsd_site_smtp|secret/data/wwsd-site/smtp|.data.data|secret/data/wwsd-site/smtp'
+  'module.vault.vault_kv_secret_v2.herbal_natural_ghcr|secret/data/herbal-natural/ghcr|.data.data|secret/data/herbal-natural/ghcr'
+  'module.vault.vault_kv_secret_v2.herbal_natural_wix|secret/data/herbal-natural/wix|.data.data|secret/data/herbal-natural/wix'
   'module.vault.vault_kv_secret_v2.ddns|secret/data/dns/ddns|.data.data|secret/data/dns/ddns'
 )
 

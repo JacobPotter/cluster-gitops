@@ -1,0 +1,61 @@
+# Shared defaults for the Herbal Natural storefront.
+# Environment files: values-prod.yaml (image tag).
+
+web:
+  image:
+    repository: ghcr.io/jacobpotter/herbal_natural
+    tag: latest
+  resources:
+    requests:
+      cpu: 25m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  env:
+    SITE_NAME: Herbal Natural
+    # Base URL for page metadata. Keep in step with routes below.
+    SITE_URL: http://herbal-natural.webwizards-lab
+
+# The GHCR package is private; the pull secret is synced from Vault (see vault below).
+imagePullSecrets:
+  - ghcr-pull
+
+# Used only for Vault authentication, not by the pods.
+serviceAccountName: herbal-natural-sa
+
+vault:
+  role: herbal-natural
+  serviceAccount: herbal-natural-sa
+  secrets:
+    # Vault KV secret/herbal-natural/ghcr holds `username` and `token` (a GitHub
+    # PAT with only read:packages).
+    - name: ghcr-pull
+      path: herbal-natural/ghcr
+      type: kubernetes.io/dockerconfigjson
+      transformation:
+        excludeRaw: true
+        excludes:
+          - .*
+        templates:
+          .dockerconfigjson:
+            text: |-
+              {{- $auth := printf "%s:%s" .Secrets.username .Secrets.token | b64enc -}}
+              {"auths":{"ghcr.io":{"auth":"{{ $auth }}"}}}
+    # Vault KV secret/herbal-natural/wix holds WIX_CLIENT_ID. The same ID is
+    # also compiled into the image as NEXT_PUBLIC_WIX_CLIENT_ID.
+    - name: web-wix
+      path: herbal-natural/wix
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: web
+
+# LAN only until a public domain is chosen.
+routes:
+  backend:
+    name: web
+    port: 80
+  lan:
+    hosts:
+      - herbal-natural.webwizards-lab

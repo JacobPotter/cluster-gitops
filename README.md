@@ -29,6 +29,10 @@ cluster-gitops/
 │   │   ├── values-prod.yaml                 # Production image tags (managed by CI)
 │   │   ├── values-preview.yaml              # PR preview overrides (tag/host prefix set by ApplicationSet)
 │   │   └── templates/                       # web (nginx), contact (form email), HTTPRoutes, Vault
+│   ├── herbal-natural/                      # Herbal Natural storefront (Next.js)
+│   │   ├── values.yaml                      # Shared defaults (image, LAN host, Vault secrets)
+│   │   ├── values-prod.yaml                 # Production image tag
+│   │   └── templates/                       # web, HTTPRoute, Vault
 │   └── poke-db/                             # PokeDB application
 │       ├── values.yaml                      # Shared defaults (images, hosts, Vault secrets)
 │       ├── values-prod.yaml                 # Production image tags (managed by CI)
@@ -153,8 +157,8 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, and `wwsd-site-sa` in `wwsd-site`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, and `secret/data/wwsd-site/*`).
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, and `herbal-natural-sa` in `herbal-natural`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, and `secret/data/herbal-natural/*`).
    - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication. `apps/wwsd-site` does the same with `secret/wwsd-site/ghcr` and `wwsd-site-sa` for its `web` and `contact` Deployments.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
@@ -175,11 +179,11 @@ graph TD
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
 - `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`,
-  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, and `wwsd-site-policy`).
+  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, `wwsd-site-policy`, and `herbal-natural-policy`).
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
-  `argocd`, `grafana`, `portfolio`, and `wwsd-site`, each bound to its designated ServiceAccount(s).
+  `argocd`, `grafana`, `portfolio`, `wwsd-site`, and `herbal-natural`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, and `secret/wwsd-site/smtp`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, and `secret/herbal-natural/wix`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -303,6 +307,24 @@ secret:
 
 Changing `wwsd-site/smtp` restarts `Deployment/contact`. A rebuild seeds placeholders again, so keep a copy of these values
 in a password manager. After any change, submit the form once and confirm the email arrives.
+
+##### F. Herbal Natural Secrets (`apps/herbal-natural`)
+
+| Path | Keys |
+|---|---|
+| `secret/herbal-natural/ghcr` | `username`, `token` (a GitHub PAT with only `read:packages`) |
+| `secret/herbal-natural/wix` | `WIX_CLIENT_ID` (the Wix headless OAuth client ID) |
+
+The app is not registered in `bootstrap/values.yaml` yet. To turn it on:
+
+1. Run `./scripts/apply-terraform.sh vault-config`, then replace both secrets above.
+2. Check that the tag in `apps/herbal-natural/values-prod.yaml` is a pushed `ghcr.io/jacobpotter/herbal_natural` image.
+3. Add `herbal-natural-prod` to `bootstrap/values.yaml` (path `apps/herbal-natural`, namespace `herbal-natural`,
+   `valueFiles: [values-prod.yaml]`, sync wave 1).
+4. In Wix, allow `http://herbal-natural.webwizards-lab` as a redirect URL for member login.
+
+After that, merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that
+repository has the variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
 
 ---
 

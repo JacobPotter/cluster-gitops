@@ -1,0 +1,67 @@
+{{- define "herbal-natural.web" -}}
+image:
+  {{- toYaml .Values.web.image | nindent 2 }}
+imagePullSecrets:
+  {{- toYaml .Values.imagePullSecrets | nindent 2 }}
+automountServiceAccountToken: false
+# UID 1000 is `node` in the official Node images.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+ports:
+  - name: http
+    containerPort: 3000
+env:
+  {{- range $name, $value := .Values.web.env }}
+  - name: {{ $name }}
+    value: {{ $value | quote }}
+  {{- end }}
+envFrom:
+  - secretRef:
+      name: web-wix
+resources:
+  {{- toYaml .Values.web.resources | nindent 2 }}
+# TCP, not HTTP: requesting a page calls Wix and creates a visitor session.
+readinessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 5
+livenessProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 20
+# Keeps serving while the gateway stops sending traffic here.
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 5
+# Next.js writes optimized images here; the rest of the filesystem is read-only.
+volumeMounts:
+  - name: next-cache
+    mountPath: /app/.next/cache
+  - name: tmp
+    mountPath: /tmp
+volumes:
+  - name: next-cache
+    emptyDir:
+      sizeLimit: 512Mi
+  - name: tmp
+    emptyDir:
+      sizeLimit: 32Mi
+service:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end -}}
+{{ include "common.workload" (dict "root" $ "name" "web" "spec" (include "herbal-natural.web" . | fromYaml)) }}
