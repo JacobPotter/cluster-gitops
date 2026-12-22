@@ -601,6 +601,9 @@ Save, then reconnect a client (or renew its lease) and run `scripts/verify-lan-d
   contact email).
 - **Internal LAN Traffic (`*.webwizards-lab`)**: Routes directly on port 80 over HTTP without forced redirection.
   Names resolve through Blocky and k8s_gateway (see [LAN DNS](#lan-dns-blocky)).
+- **LAN-only enforcement**: the router forwards public 80/443 to the same Gateway, so a `SecurityPolicy` limits the port
+  80 listener to `lanClientCIDRs` (`platform/gateway/values.yaml`), except for the public redirect route. The HTTPS
+  listener is public: never put a `*.webwizards-lab` host on a route attached to it.
 
 ### Gateway VIP
 

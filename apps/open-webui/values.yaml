@@ -18,11 +18,9 @@ routes:
   backend:
     name: open-webui
     port: 8080
+  # LAN only: *.webwizards-lab never goes on the public (https) listener.
   public:
-    hosts:
-      - open-webui.webwizards-lab
-      - chat.webwizards-lab
-      - ai.webwizards-lab
+    hosts: []
   lan:
     hosts:
       - open-webui.webwizards-lab
