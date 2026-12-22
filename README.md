@@ -323,6 +323,9 @@ The app is not registered in `bootstrap/values.yaml` yet. To turn it on:
    `valueFiles: [values-prod.yaml]`, sync wave 1).
 4. In Wix, allow `http://herbal-natural.webwizards-lab` as a redirect URL for member login.
 
+After that, merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that
+repository has the variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
+
 ---
 
 #### 3. Verifying Secret Synchronization
