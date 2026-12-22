@@ -14,7 +14,7 @@ web:
   env:
     SITE_NAME: Herbal Natural
     # Base URL for page metadata. Keep in step with routes below.
-    SITE_URL: http://herbal-natural.webwizards-lab
+    SITE_URL: https://herbal.webwizardssoftware.com
 
 # The GHCR package is private; the pull secret is synced from Vault (see vault below).
 imagePullSecrets:
@@ -51,11 +51,20 @@ vault:
         - kind: Deployment
           name: web
 
-# LAN only until a public domain is chosen.
+# The https listener is open to the internet, so the public hostname has its own
+# allow list (templates/lan-only.yaml). On the LAN, Blocky resolves it to the
+# Gateway (platform/dns), so clients keep their LAN address. Empty the list to
+# make the shop public.
+allowedClientCIDRs:
+  - 192.168.0.0/24
+
 routes:
   backend:
     name: web
     port: 80
+  public:
+    hosts:
+      - herbal.webwizardssoftware.com
   lan:
     hosts:
       - herbal-natural.webwizards-lab

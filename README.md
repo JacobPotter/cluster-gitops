@@ -315,7 +315,10 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/ghcr` | `username`, `token` (a GitHub PAT with only `read:packages`) |
 | `secret/herbal-natural/wix` | `WIX_CLIENT_ID` (the Wix headless OAuth client ID) |
 
-Member login also needs `http://herbal-natural.webwizards-lab` allowed as a redirect URL in Wix.
+The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
+that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
+`http://herbal-natural.webwizards-lab`. Member login needs `https://herbal.webwizardssoftware.com` allowed as a redirect
+URL in Wix.
 
 Merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that repository has the
 variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
