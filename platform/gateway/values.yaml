@@ -2,6 +2,12 @@ name: envoy-gateway
 gatewayClassName: eg
 tlsSecretName: webwizardssoftware-tls
 
+# The router forwards public 80/443 to this Gateway, so a forged Host header can
+# name any route. Only these clients may use the http listener, which serves the
+# *.webwizards-lab routes (templates/lan-only.yaml).
+lanClientCIDRs:
+  - 192.168.0.0/24
+
 # Wildcard certificate for the HTTPS listener, issued into tlsSecretName by
 # cert-manager (platform/cert-manager). A wildcard matches one label, so
 # *.poke-db is listed for the PR previews. jacoblpotter.me is the planned

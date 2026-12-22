@@ -219,7 +219,31 @@ TPL
   rm -rf "$tmp_dir"
 }
 
+# The https listener is open to the internet (only the http listener is limited
+# to the LAN, platform/gateway/templates/lan-only.yaml), so no route attached to
+# it may name a *.webwizards-lab host.
+check_lan_hosts_not_public() {
+  if ! awk '
+    function flush() {
+      if (route && https && lan != "") {
+        file = FILENAME; sub(/.*\//, "", file)
+        printf "LAN hostname check: %s is on the https listener in %s\n", lan, file > "/dev/stderr"
+        bad = 1
+      }
+      route = 0; https = 0; lan = ""
+    }
+    FNR == 1 || /^---/ { flush() }
+    /^kind: HTTPRoute$/ { route = 1 }
+    /sectionName: https$/ { https = 1 }
+    /^    - .*[.]webwizards-lab"?$/ { lan = $2 }
+    END { flush(); exit bad }
+  ' "$render_dir"/*.yaml; then
+    status=1
+  fi
+}
+
 check_tls_cutover_pairing
 check_revision_history_limit
+check_lan_hosts_not_public
 
 exit $status

@@ -9,7 +9,6 @@ routes:
     port: 80
   public:
     hosts:
-      - argo.webwizards-lab
       - argo.webwizardssoftware.com
   lan:
     hosts:

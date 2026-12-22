@@ -1,0 +1,31 @@
+{{- /*
+The http listener serves the *.webwizards-lab routes, but the router also
+forwards public port 80 to it. Deny everyone outside the LAN on the whole
+listener, so new LAN routes are covered without further changes. Envoy sees the
+real client address (externalTrafficPolicy: Local).
+
+A SecurityPolicy on a route replaces this one. The public redirect route has its
+own (templates/http-redirects.yaml). The https listener is not restricted, so LAN
+hostnames must not be attached to it (scripts/validate-charts.sh checks).
+*/ -}}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: http-lan-only
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "http-lan-only") | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Values.name }}
+      sectionName: http
+  authorization:
+    defaultAction: Deny
+    rules:
+      - action: Allow
+        principal:
+          clientCIDRs:
+            {{- range required "lanClientCIDRs is required" .Values.lanClientCIDRs }}
+            - {{ . | quote }}
+            {{- end }}
