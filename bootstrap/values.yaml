@@ -138,6 +138,13 @@ applications:
     syncWave: 1
     notifications: true
 
+  - name: herbal-natural-prod
+    path: apps/herbal-natural
+    namespace: herbal-natural
+    valueFiles:
+      - values-prod.yaml
+    syncWave: 1
+
   # 503 page for production hosts that are offline (wwsd-site, portfolio).
   - name: maintenance
     path: platform/maintenance
