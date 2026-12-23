@@ -16,6 +16,9 @@ pools:
 
 # Values for the upstream metallb chart.
 metallb:
+  # FRR-K8s is the chart's default BGP backend. This cluster is L2 only.
+  frrk8s:
+    enabled: false
   controller:
     revisionHistoryLimit: 3
   speaker:
