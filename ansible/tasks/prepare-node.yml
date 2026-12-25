@@ -233,6 +233,16 @@
     - net.bridge.bridge-nf-call-iptables
     - net.bridge.bridge-nf-call-ip6tables
 
+# The default of 128 inotify instances per user runs out: every containerd-shim
+# holds one as root, and pods then fail to start with "too many open files".
+- name: Raise the inotify instance limit
+  ansible.posix.sysctl:
+    name: fs.inotify.max_user_instances
+    value: "512"
+    sysctl_file: /etc/sysctl.d/90-k3s.conf
+    sysctl_set: true
+    reload: true
+
 # Ubuntu 26.04 sets kernel.apparmor_restrict_unprivileged_unconfined=1
 # (/usr/lib/sysctl.d/10-apparmor.conf). runc's init is unconfined and has
 # already dropped CAP_MAC_OVERRIDE when it switches to the container's profile,
