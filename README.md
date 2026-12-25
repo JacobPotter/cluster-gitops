@@ -148,7 +148,7 @@ graph TD
 
 1. **Vault CE Server (`platform/vault`)**:
    - Umbrella chart over the official `hashicorp/vault` Helm chart, deployed as a single-replica StatefulSet in the `vault` namespace with a 10Gi PVC mounted at `/vault/data`.
-   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and internal Envoy Gateway route (`vault.webwizards-lab`) declared in `platform/vault/values.yaml`.
+   - File storage engine with UI enabled, exposed via ClusterIP Service `vault:8200` and a LAN-only HTTPS route (`vault.webwizardssoftware.com`) declared in `platform/vault/values.yaml`.
    - Upstream Helm packaging maintains StatefulSet, ConfigMap, and Service lifecycle cleanly.
 
 2. **Vault Secrets Operator (`platform/vault-secrets-operator`)**:
@@ -229,12 +229,17 @@ You can manage secrets in Vault using any of the following methods:
   export VAULT_TOKEN="$(vault login -method=userpass -token-only username=admin)" # prompts for the password
   vault kv put -mount=secret <path> <KEY>=<VALUE>
   ```
+  On the LAN you can skip the port-forward and set
+  `VAULT_ADDR="https://vault.webwizardssoftware.com"`.
 - **Option C: Vault Web UI**:
-  - Access `http://vault.webwizards-lab` (LAN) or via port-forwarding.
-  - Authenticate with the **Username** method as `admin`. The LAN address is
-    plain HTTP, so log in through the port-forward to keep the password off the
-    network.
+  - Access `https://vault.webwizardssoftware.com` (LAN or VPN only) or via port-forwarding.
+  - Authenticate with the **Username** method as `admin`.
   - Navigate to **Secrets** > **secret** > `<path>` and edit secret key-values.
+
+`vault.webwizardssoftware.com` is a public name that only the LAN may use: Blocky resolves it to the Gateway, and a
+`SecurityPolicy` (`platform/vault/templates/lan-only.yaml`) answers everyone else with 403. Over the VPN, add it to
+Tailscale's split DNS next to the other LAN-only names. A client that bypasses Blocky (the router fallback, or a
+browser's DNS-over-HTTPS) gets the public address and may be refused; use the port-forward then.
 
 ---
 
@@ -691,6 +696,8 @@ split DNS and limits are in [docs/vpn.md](docs/vpn.md).
 - **LAN-only enforcement**: the router forwards public 80/443 to the same Gateway, so a `SecurityPolicy` limits the port
   80 listener to `lanClientCIDRs` (`platform/gateway/values.yaml`), except for the public redirect route. The HTTPS
   listener is public: never put a `*.webwizards-lab` host on a route attached to it.
+- **LAN-only HTTPS**: `herbal`, `herbal-api` and `vault.webwizardssoftware.com` are on the HTTPS listener with their own
+  `SecurityPolicy`, and Blocky resolves them to the Gateway.
 
 ### Gateway VIP
 
