@@ -196,8 +196,9 @@ import_existing() { # <tf dir> <entries...>
 }
 
 ensure_admin_user() { # creates userpass/users/admin if missing; never updates it
-  local url="${VAULT_ADDR}/v1/auth/userpass/users/admin" status
-  status="$(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -s -o /dev/null -w '%{http_code}' -H @- "${url}")"
+  local url="${VAULT_ADDR}/v1/auth/userpass/users/admin" status create_status
+  # "|| true": a failed connection still prints 000, so the case below reports it.
+  status="$(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -s -o /dev/null -w '%{http_code}' -H @- "${url}" || true)"
   case "${status}" in
     200) echo "👤 Vault user 'admin' already exists; leaving it unchanged." ;;
     404)
@@ -207,8 +208,12 @@ ensure_admin_user() { # creates userpass/users/admin if missing; never updates i
       fi
       # jq reads the password from the environment and the header comes from a
       # file descriptor, so neither secret appears in process arguments.
-      jq -n '{password: env.VAULT_ADMIN_PASSWORD, token_policies: "admin-policy", token_ttl: "1h", token_max_ttl: "8h"}' |
-        curl -sf -o /dev/null -H @<(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}") --data-binary @- "${url}"
+      create_status="$(jq -n '{password: env.VAULT_ADMIN_PASSWORD, token_policies: "admin-policy", token_ttl: "1h", token_max_ttl: "8h"}' |
+        curl -s -o /dev/null -w '%{http_code}' -H @<(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}") --data-binary @- "${url}" || true)"
+      if [[ "${create_status}" != 2?? ]]; then
+        echo "❌ Error: could not create the Vault user 'admin' (HTTP ${create_status})." >&2
+        return 1
+      fi
       echo "👤 Created Vault user 'admin'."
       ;;
     *)
