@@ -126,3 +126,12 @@ variable "ddns_route53_secret_access_key" {
   sensitive   = true
   ephemeral   = true
 }
+
+variable "tailscale_auth_key" {
+  description = "Tailscale OAuth client secret or auth key, seeded into tailscale/subnet-router. Placeholder when null."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+  ephemeral   = true
+}

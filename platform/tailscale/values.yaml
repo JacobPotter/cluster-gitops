@@ -1,0 +1,44 @@
+# Tailscale subnet router: devices on the tailnet reach the home LAN through this
+# pod. Setup in the Tailscale admin console is manual (docs/vpn.md).
+
+# LAN subnets advertised to the tailnet. A route must also be approved in the
+# admin console (or by an autoApprovers rule) before clients can use it.
+routes:
+  - 192.168.0.0/24
+
+# Name of the machine in the tailnet.
+hostname: webwizards-router
+
+# Required with an OAuth client secret. The tag must be defined in the tailnet
+# policy and granted to the OAuth client.
+tags:
+  - tag:k8s-router
+
+# Secret holding the tailnet identity. tailscaled creates it; Argo CD does not
+# manage it. It is lost on a cluster rebuild, and the router registers again.
+stateSecret: tailscale-state
+
+image:
+  repository: ghcr.io/tailscale/tailscale
+  tag: v1.106.6
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi
+
+serviceAccount: tailscale
+
+# Vault tailscale/subnet-router -> Secret tailscale-auth (authkey).
+vault:
+  role: tailscale
+  serviceAccount: tailscale
+  secrets:
+    - name: tailscale-auth
+      path: tailscale/subnet-router
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: tailscale-router

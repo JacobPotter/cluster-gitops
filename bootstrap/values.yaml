@@ -67,6 +67,12 @@ applications:
     namespace: dns
     syncWave: 0
 
+  # Remote access to the LAN (docs/vpn.md).
+  - name: tailscale
+    path: platform/tailscale
+    namespace: tailscale
+    syncWave: 0
+
   - name: argocd-config
     path: platform/argocd
     namespace: argocd

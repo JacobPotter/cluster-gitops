@@ -10,7 +10,7 @@
 # Generated passwords are ephemeral: regenerated on every run, used only when
 # a secret is created. Key names must match the consumers: apps/poke-db,
 # apps/portfolio, apps/wwsd-site, apps/herbal-natural, platform/minio, platform/argocd/files/notifications.yaml,
-# platform/grafana, platform/cert-manager and platform/dns.
+# platform/grafana, platform/cert-manager, platform/dns and platform/tailscale.
 
 locals {
   placeholder = "REPLACE_ME"
@@ -273,6 +273,23 @@ resource "vault_kv_secret_v2" "herbal_natural_stripe" {
   data_json_wo = jsonencode({
     STRIPE_API_KEY        = ""
     STRIPE_WEBHOOK_SECRET = ""
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# Tailscale OAuth client secret for the subnet router (docs/vpn.md), created in
+# the Tailscale admin console. A placeholder is seeded without a TF_VAR value;
+# until it is replaced in Vault the router pod cannot log in.
+resource "vault_kv_secret_v2" "tailscale_subnet_router" {
+  mount = vault_mount.kv.path
+  name  = "tailscale/subnet-router"
+  data_json_wo = jsonencode({
+    authkey = coalesce(var.tailscale_auth_key, local.placeholder)
   })
   data_json_wo_version = 1
 

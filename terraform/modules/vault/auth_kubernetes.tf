@@ -64,6 +64,11 @@ locals {
       namespaces       = ["dns"]
       policy           = "ddns-policy"
     }
+    "tailscale" = {
+      service_accounts = ["tailscale"]
+      namespaces       = ["tailscale"]
+      policy           = "tailscale-policy"
+    }
   }
 }
 
