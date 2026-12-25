@@ -55,11 +55,21 @@ vault:
   injector:
     enabled: false
 
-# LAN-only UI route (no public route by design).
+# The https listener is open to the internet, so the public hostname has its own
+# allow list (templates/lan-only.yaml). On the LAN, Blocky resolves it to the
+# Gateway (platform/dns), so clients keep their LAN address. The list must not be
+# empty: the API server would reject the policy and leave the route without it,
+# so the chart fails to render instead.
+allowedClientCIDRs:
+  - 192.168.0.0/24
+  - 10.42.0.0/16 # pods: VPN clients (platform/tailscale)
+
+# LAN-only UI and API, over HTTPS only: passwords and tokens are typed here, so
+# there is no http (*.webwizards-lab) route. "public" means the https listener.
 routes:
   backend:
     name: vault
     port: 8200
-  lan:
+  public:
     hosts:
-      - vault.webwizards-lab
+      - vault.webwizardssoftware.com

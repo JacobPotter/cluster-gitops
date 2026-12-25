@@ -44,10 +44,11 @@ blocky:
       mapping:
         webwizards-lab-1.home.arpa: 192.168.0.213
         webwizards-lab-2.home.arpa: 192.168.0.49
-        # LAN-only public hostname: resolve to the Gateway, so clients reach it
-        # with their LAN address (apps/herbal-natural allows only the LAN).
+        # LAN-only public hostnames: resolve to the Gateway, so clients reach
+        # them with their LAN address (their routes allow only the LAN).
         herbal.webwizardssoftware.com: 192.168.0.215
         herbal-api.webwizardssoftware.com: 192.168.0.215
+        vault.webwizardssoftware.com: 192.168.0.215
     # conditional.mapping for k8sGateway.domain is added by the template and
     # points at the k8s-gateway Service in the release namespace.
 

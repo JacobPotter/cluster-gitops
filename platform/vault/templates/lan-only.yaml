@@ -1,0 +1,29 @@
+{{- /*
+Restricts the HTTPS route to allowedClientCIDRs; the https listener is otherwise
+open to the internet. Envoy sees the real client address (externalTrafficPolicy:
+Local). Keep it in the same sync wave as the route: it is not healthy until the
+route exists, so an earlier wave would leave Argo CD waiting forever.
+*/ -}}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: vault-lan-only
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "vault") | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: vault
+  authorization:
+    defaultAction: Deny
+    rules:
+      - action: Allow
+        principal:
+          clientCIDRs:
+            {{- if not .Values.allowedClientCIDRs }}
+            {{- fail "allowedClientCIDRs must list at least one CIDR" }}
+            {{- end }}
+            {{- range .Values.allowedClientCIDRs }}
+            - {{ . | quote }}
+            {{- end }}
