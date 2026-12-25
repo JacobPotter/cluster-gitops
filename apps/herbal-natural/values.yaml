@@ -38,6 +38,8 @@ medusa:
 # Admin, API and uploaded files (templates/api-routes.yaml). Only the Stripe
 # webhook path is open to the internet. This list is separate from
 # allowedClientCIDRs so that making the shop public leaves the admin restricted.
+# It must not be empty: the API server would reject the policy and leave the
+# route open, so the chart fails to render instead.
 api:
   host: herbal-api.webwizardssoftware.com
   allowedClientCIDRs:

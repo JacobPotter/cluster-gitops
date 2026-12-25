@@ -64,7 +64,10 @@ spec:
       - action: Allow
         principal:
           clientCIDRs:
-            {{- range required "api.allowedClientCIDRs is required" .Values.api.allowedClientCIDRs }}
+            {{- if not .Values.api.allowedClientCIDRs }}
+            {{- fail "api.allowedClientCIDRs must list at least one CIDR" }}
+            {{- end }}
+            {{- range .Values.api.allowedClientCIDRs }}
             - {{ . | quote }}
             {{- end }}
 ---

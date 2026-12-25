@@ -4,7 +4,9 @@ tlsSecretName: webwizardssoftware-tls
 
 # The router forwards public 80/443 to this Gateway, so a forged Host header can
 # name any route. Only these clients may use the http listener, which serves the
-# *.webwizards-lab routes (templates/lan-only.yaml).
+# *.webwizards-lab routes (templates/lan-only.yaml). The list must not be empty:
+# the API server would reject the policy and leave the listener open, so the
+# chart fails to render instead.
 lanClientCIDRs:
   - 192.168.0.0/24
   # Pods. VPN clients arrive from the Tailscale router pod (platform/tailscale).
