@@ -10,21 +10,6 @@ variable "kubernetes_auth_path" {
   default     = "kubernetes"
 }
 
-variable "admin_username" {
-  description = "Name of the userpass admin user."
-  type        = string
-  default     = "admin"
-}
-
-variable "admin_password" {
-  description = "Initial password of the userpass admin user. Random (unknown to anyone) when null."
-  type        = string
-  default     = null
-  nullable    = true
-  sensitive   = true
-  ephemeral   = true
-}
-
 # Seed values for baseline secrets, used only when a secret is first created.
 # Ephemeral: never stored in state or plan files.
 

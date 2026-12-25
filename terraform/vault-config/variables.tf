@@ -1,15 +1,6 @@
 # Seed values for baseline secrets (TF_VAR_*), passed to the module. Each is
 # used only when its secret is first created, and never stored in state.
 
-variable "vault_admin_password" {
-  description = "Initial password of the Vault userpass admin user. Random (unknown to anyone) when null."
-  type        = string
-  default     = null
-  nullable    = true
-  sensitive   = true
-  ephemeral   = true
-}
-
 variable "poke_db_password" {
   description = "Initial poke-db Postgres password (poke-db/api and poke-db/postgres). Random when null."
   type        = string

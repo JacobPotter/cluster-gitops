@@ -226,33 +226,45 @@ You can manage secrets in Vault using any of the following methods:
   ```bash
   kubectl port-forward -n vault svc/vault 8200:8200
   export VAULT_ADDR="http://127.0.0.1:8200"
-  vault login -method=userpass username=admin # prompts for the password
+  export VAULT_TOKEN="$(vault login -method=userpass -token-only username=admin)" # prompts for the password
   vault kv put -mount=secret <path> <KEY>=<VALUE>
   ```
 - **Option C: Vault Web UI**:
   - Access `http://vault.webwizards-lab` (LAN) or via port-forwarding.
-  - Authenticate with the **Username** method as `admin`.
+  - Authenticate with the **Username** method as `admin`. The LAN address is
+    plain HTTP, so log in through the port-forward to keep the password off the
+    network.
   - Navigate to **Secrets** > **secret** > `<path>` and edit secret key-values.
 
 ---
 
 #### Vault admin user
 
-`terraform/vault-config` creates a `userpass` user, `admin`, with `admin-policy`
+`admin` is a `userpass` user with `admin-policy`
 (all KV secrets, plus the policies, auth methods and mounts Terraform manages).
-Use it instead of the root token. Its initial password is `vault_admin_password`
-from the Ansible secrets; if that was empty, the password is random and you set
-one with the root token (the command reads it from stdin):
+Use it instead of the root token. It can edit its own policy, so protect its
+password like the root token.
+
+`terraform/vault-config` manages the login method and the policy.
+`scripts/apply-terraform.sh` creates the user if it is missing, with the password
+in `VAULT_ADMIN_PASSWORD` (the rebuild passes `vault_admin_password` from the
+Ansible secrets), and never changes an existing one. To run the script as
+`admin`, export `VAULT_TOKEN` as in Option B.
+
+To create the user by hand or reset its password:
 
 ```bash
 kubectl exec -it -n vault vault-0 -- sh -c '
+  trap "rm -f ~/.vault-token" EXIT
+  trap "exit 130" INT TERM
   vault login -no-print &&
   printf "New admin password: " && read -rs p && echo &&
-  printf %s "$p" | vault write auth/userpass/users/admin/password password=-
-  rm -f ~/.vault-token'
+  printf %s "$p" | vault write auth/userpass/users/admin \
+    token_policies=admin-policy token_ttl=1h token_max_ttl=8h password=-'
 ```
 
-`vault login` prompts for the root token; the last line removes the cached copy.
+`vault login` prompts for the root token; the `trap` removes the cached copy,
+even if you interrupt.
 
 ---
 

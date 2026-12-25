@@ -4,7 +4,6 @@
 module "vault" {
   source = "../modules/vault"
 
-  admin_password             = var.vault_admin_password
   poke_db_password           = var.poke_db_password
   minio_root_user            = var.minio_root_user
   minio_root_password        = var.minio_root_password
