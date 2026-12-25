@@ -26,6 +26,9 @@ spec:
       - action: Allow
         principal:
           clientCIDRs:
-            {{- range required "lanClientCIDRs is required" .Values.lanClientCIDRs }}
+            {{- if not .Values.lanClientCIDRs }}
+            {{- fail "lanClientCIDRs must list at least one CIDR" }}
+            {{- end }}
+            {{- range .Values.lanClientCIDRs }}
             - {{ . | quote }}
             {{- end }}
