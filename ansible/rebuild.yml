@@ -407,6 +407,7 @@
           TF_VAR_cert_manager_route53_secret_access_key: "{{ cert_manager_route53_secret_access_key | default('') }}"
           TF_VAR_ddns_route53_access_key_id: "{{ ddns_route53_access_key_id | default('') }}"
           TF_VAR_ddns_route53_secret_access_key: "{{ ddns_route53_secret_access_key | default('') }}"
+          TF_VAR_tailscale_auth_key: "{{ tailscale_auth_key | default('') }}"
       register: vault_config
       changed_when: "'Resources: 0 added, 0 changed, 0 destroyed' not in vault_config.stdout"
 

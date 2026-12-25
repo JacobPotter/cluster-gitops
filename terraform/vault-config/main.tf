@@ -19,6 +19,7 @@ module "vault" {
   cert_manager_route53_secret_access_key = var.cert_manager_route53_secret_access_key
   ddns_route53_access_key_id             = var.ddns_route53_access_key_id
   ddns_route53_secret_access_key         = var.ddns_route53_secret_access_key
+  tailscale_auth_key                     = var.tailscale_auth_key
 }
 
 output "kubernetes_auth_path" {

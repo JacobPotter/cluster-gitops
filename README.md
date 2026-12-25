@@ -53,6 +53,7 @@ cluster-gitops/
 │   │   ├── files/notifications.yaml         # Notification services, triggers, templates
 │   │   └── templates/                       # argocd-cm, cmd-params, rbac, notifications, routes, Vault
 │   ├── cloudnative-pg/                      # Umbrella: cloudnative-pg operator + CRDs (namespace cnpg-system)
+│   ├── tailscale/                           # VPN: Tailscale subnet router for the LAN
 │   ├── dns/                                 # LAN DNS: Blocky (ad blocking) + k8s_gateway for *.webwizards-lab
 │   │   ├── values.yaml                      # Blocky config (upstreams, lists), k8s_gateway image and zone
 │   │   └── templates/                       # blocky.yaml, k8s-gateway.yaml (narrow RBAC)
@@ -636,6 +637,13 @@ Save, then reconnect a client (or renew its lease) and run `scripts/verify-lan-d
 
 ---
 
+## Remote Access (VPN)
+
+`platform/tailscale` runs a Tailscale subnet router that gives tailnet devices access to `192.168.0.0/24`. Setup,
+split DNS and limits are in [docs/vpn.md](docs/vpn.md).
+
+---
+
 ## Traffic & Ingress Routing Flow
 
 - **Public HTTPS Traffic (`*.webwizardssoftware.com`)**: Terminated on Envoy Gateway port 443 with TLS wildcard
@@ -732,6 +740,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
+| `tailscale` | `platform/tailscale` | `tailscale` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
 | `local-path-postgres` | `platform/local-path-postgres` | `local-path-postgres` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |

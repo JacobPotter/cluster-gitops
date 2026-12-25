@@ -7,6 +7,9 @@ tlsSecretName: webwizardssoftware-tls
 # *.webwizards-lab routes (templates/lan-only.yaml).
 lanClientCIDRs:
   - 192.168.0.0/24
+  # Pods. VPN clients arrive from the Tailscale router pod (platform/tailscale).
+  # Public clients keep their own address, so they cannot match this.
+  - 10.42.0.0/16
 
 # Wildcard certificate for the HTTPS listener, issued into tlsSecretName by
 # cert-manager (platform/cert-manager). A wildcard matches one label, so

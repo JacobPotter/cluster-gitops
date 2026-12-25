@@ -1,0 +1,77 @@
+{{- /*
+Userspace networking: tailscaled opens the LAN connections itself, so the pod
+needs no capabilities or /dev/net/tun. LAN hosts see the node's address;
+in-cluster LoadBalancer IPs (the Gateway, Blocky) see the pod's address.
+*/ -}}
+{{- define "platform-tailscale.router" -}}
+image:
+  {{- toYaml .Values.image | nindent 2 }}
+serviceAccountName: {{ .Values.serviceAccount }}
+# Two pods must never share one tailnet identity.
+strategy:
+  type: Recreate
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+env:
+  - name: TS_USERSPACE
+    value: "true"
+  - name: TS_KUBE_SECRET
+    value: {{ .Values.stateSecret | quote }}
+  # Log in only when the state Secret holds no identity.
+  - name: TS_AUTH_ONCE
+    value: "true"
+  - name: TS_AUTHKEY
+    valueFrom:
+      secretKeyRef:
+        name: tailscale-auth
+        key: authkey
+  - name: TS_HOSTNAME
+    value: {{ required "hostname is required" .Values.hostname | quote }}
+  - name: TS_ROUTES
+    value: {{ join "," (required "routes is required" .Values.routes) | quote }}
+  - name: TS_EXTRA_ARGS
+    value: {{ printf "--advertise-tags=%s" (join "," (required "tags is required" .Values.tags)) | quote }}
+  - name: TS_ENABLE_HEALTH_CHECK
+    value: "true"
+  - name: POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  - name: POD_UID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.uid
+ports:
+  - name: health
+    containerPort: 9002
+    protocol: TCP
+# Ready once the router has a tailnet address.
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: health
+  periodSeconds: 10
+resources:
+  {{- toYaml .Values.resources | nindent 2 }}
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+volumes:
+  - name: tmp
+    emptyDir:
+      sizeLimit: 64Mi
+{{- end -}}
+
+{{ include "common.vault" (dict "root" $ "name" "tailscale-router" "vault" .Values.vault) }}
+---
+{{ include "common.workload" (dict "root" $ "name" "tailscale-router" "spec" (include "platform-tailscale.router" . | fromYaml)) }}

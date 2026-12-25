@@ -1,0 +1,9 @@
+apiVersion: v2
+name: tailscale
+description: Tailscale subnet router for remote access to the home LAN (docs/vpn.md).
+type: application
+version: 0.1.0
+dependencies:
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common

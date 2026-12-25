@@ -11,6 +11,7 @@ locals {
     "herbal-natural-policy"    = "herbal-natural.hcl"
     "cert-manager-policy"      = "cert-manager.hcl"
     "ddns-policy"              = "ddns.hcl"
+    "tailscale-policy"         = "tailscale.hcl"
   }
 }
 
