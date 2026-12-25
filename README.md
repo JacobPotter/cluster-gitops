@@ -757,8 +757,8 @@ use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge on
 which keeps the Argo CD resource tree short. `charts/common` (`common.workload`) and the upstream chart values set
 `revisionHistoryLimit: 3` explicitly. `platform/workload-defaults` is a MutatingAdmissionPolicy that lowers any higher
 or unset value to 3 at admission, so it also covers workloads without a chart option (Argo CD itself, Vault, VSO,
-cloudnative-pg, envoy-gateway, k6-operator, MetalLB's frr-k8s, and the Envoy proxies Envoy Gateway creates). Values below
-3, including 0, are left alone. Don't render a value above 3: the policy would lower it on every sync and Argo CD would
+cloudnative-pg, envoy-gateway, k6-operator, and the Envoy proxies Envoy Gateway creates). Values below 3, including 0,
+are left alone. Don't render a value above 3: the policy would lower it on every sync and Argo CD would
 show permanent drift. `scripts/validate-charts.sh` checks this. Rollback still works through Git history and the 3
 remaining rollout revisions.
 
