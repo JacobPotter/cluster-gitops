@@ -15,19 +15,22 @@ Stack state is in S3, key `tailscale/terraform.tfstate`, with the `dns-paid` pro
 
 ## First run
 
-1. Export the live policy and merge its rules into `policy.hujson`. Do not skip this: the apply replaces the whole policy.
-2. Create the Terraform OAuth client in the admin console with the `policy_file` and `dns` scopes. Keep its secret out of git.
-3. Run the plan. Read it carefully, especially the `tailscale_acl` diff, before any apply.
+1. Create the Terraform OAuth client in the admin console with the `policy_file` and `dns` scopes. Keep its secret out of git.
+2. Import the live policy, so Terraform tracks it instead of creating it. The ID does not matter; `acl` is conventional. Run this from the stack's directory after `terraform init`:
+
+   ```bash
+   cd terraform/tailscale
+   export TF_VAR_tailscale_oauth_client_id='<client id>'
+   read -rs TF_VAR_tailscale_oauth_client_secret && export TF_VAR_tailscale_oauth_client_secret
+   terraform init
+   terraform import tailscale_acl.this acl
+   ```
+
+3. Run the plan. The `tailscale_acl` diff now shows every rule that `policy.hujson` would remove or change. Merge any rule you rely on into `policy.hujson` until that diff is what you intend. Never run `terraform plan -out` with the client secret in the environment and keep the file: a saved plan file contains the variable values, so delete it after use.
 
 ```bash
-cd terraform/tailscale
-export TF_VAR_tailscale_oauth_client_id='<client id>'
-read -rs TF_VAR_tailscale_oauth_client_secret && export TF_VAR_tailscale_oauth_client_secret
-terraform init
 terraform plan
 ```
-
-If the plan reports "Overwrite Protected", the live policy is not Tailscale's default. Set `overwrite_existing_policy = true`, and only after step 1 is done, rerun the plan.
 
 Apply only when you ask for it:
 

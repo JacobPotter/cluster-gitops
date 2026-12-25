@@ -15,16 +15,6 @@ variable "tailscale_oauth_client_secret" {
   sensitive   = true
 }
 
-variable "overwrite_existing_policy" {
-  description = <<-EOT
-    Allow the first apply to replace a policy that is not Tailscale's default.
-    Keep false unless you have exported the live policy and reviewed the plan:
-    the policy file is replaced in full, so any rule not in policy.hujson is lost.
-  EOT
-  type        = bool
-  default     = false
-}
-
 variable "split_dns_domains" {
   description = "Domains whose DNS queries go to the home resolver (docs/vpn.md, step 6)."
   type        = set(string)
