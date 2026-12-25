@@ -48,9 +48,10 @@ differ.
    home, and `sudo tailscale set --accept-routes=false` when you're back: an accepted route takes priority over the
    directly connected LAN, so LAN traffic would go through the router pod and fail while the cluster is down. Don't
    accept routes on a machine that stays on the home LAN.
-6. **Split DNS** (managed by `terraform/tailscale`; do not edit it in the console). It sends `192.168.0.214` (Blocky) for each of:
-   `webwizards-lab`, `home.arpa`, `herbal.webwizardssoftware.com` and `herbal-api.webwizardssoftware.com`. The last two
-   are LAN-only public names that must resolve to the Gateway.
+6. **Split DNS** (managed by `terraform/tailscale`; do not edit it in the console). Queries for `webwizards-lab`,
+   `home.arpa`, `herbal.webwizardssoftware.com`, `herbal-api.webwizardssoftware.com` and `vault.webwizardssoftware.com`
+   go to `192.168.0.214` (Blocky). The last three are LAN-only public names that must resolve to the Gateway. To apply
+   it, see [terraform/tailscale/README.md](../terraform/tailscale/README.md).
 
 ## Check
 

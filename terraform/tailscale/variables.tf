@@ -23,6 +23,7 @@ variable "split_dns_domains" {
     "home.arpa",
     "herbal.webwizardssoftware.com",
     "herbal-api.webwizardssoftware.com",
+    "vault.webwizardssoftware.com",
   ]
 }
 
