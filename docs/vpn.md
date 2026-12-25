@@ -7,7 +7,9 @@ The router depends on the cluster: while k3s is down or being rebuilt, there is 
 
 ## Setup
 
-Do steps 1 to 3 before merging, so the Application is healthy on its first sync. Admin console menu names may differ.
+Do steps 1 to 3 before merging, so the Application is healthy on its first sync. Run step 3 from a checkout that
+contains `platform/tailscale`: until the merge, `main` doesn't have its Vault resources. Admin console menu names may
+differ.
 
 1. **Tailnet policy** (<https://login.tailscale.com/admin/acls>). Define the tag and auto-approve the route:
 
@@ -40,7 +42,10 @@ Do steps 1 to 3 before merging, so the Application is healthy on its first sync.
    For rebuilds, add the same value to `secrets.yml` as `tailscale_auth_key`.
 4. **Merge.** Check `kubectl -n tailscale get pods` shows the router Ready, and that the machine `webwizards-router`
    appears in the admin console with the subnet route approved.
-5. **Clients.** Install Tailscale and sign in. On Linux, also run `sudo tailscale set --accept-routes`.
+5. **Clients.** Install Tailscale and sign in. On Linux, also run `sudo tailscale set --accept-routes` while away from
+   home, and `sudo tailscale set --accept-routes=false` when you're back: an accepted route takes priority over the
+   directly connected LAN, so LAN traffic would go through the router pod and fail while the cluster is down. Don't
+   accept routes on a machine that stays on the home LAN.
 6. **Split DNS** (admin console, DNS). Add `192.168.0.214` (Blocky) as a nameserver restricted to each of:
    `webwizards-lab`, `home.arpa`, `herbal.webwizardssoftware.com` and `herbal-api.webwizardssoftware.com`. The last two
    are LAN-only public names that must resolve to the Gateway.
@@ -56,8 +61,9 @@ From a device off the LAN, for example a phone hotspot:
 
 ## Limits
 
-- **Same subnet at the remote site.** A network that also uses `192.168.0.0/24` overlaps with home, and its local route
-  usually wins. A phone hotspot avoids this.
+- **Same subnet at the remote site.** A network that also uses `192.168.0.0/24` overlaps with home. Depending on the
+  client, either the local network or the tunnel wins (on Linux with accepted routes, the tunnel), so one of the two is
+  unreachable. A phone hotspot on a different subnet avoids this.
 - **Source addresses.** LAN hosts see VPN traffic as coming from the node running the router. The Gateway sees the
   router pod's address, so its LAN-only policies also allow the pod network (`10.42.0.0/16`). They cannot tell VPN
   users from other pods.
@@ -66,4 +72,5 @@ From a device off the LAN, for example a phone hotspot:
 ## Re-registering
 
 A cluster rebuild deletes the `tailscale-state` Secret, and the router registers as a new machine. Delete the old
-machine in the admin console so the new one gets the name `webwizards-router`.
+machine in the admin console before rebuilding, so the new one gets the name `webwizards-router`. If it already
+registered as `webwizards-router-1`, delete the old machine and rename the new one.

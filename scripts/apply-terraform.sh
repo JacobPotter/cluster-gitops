@@ -27,7 +27,8 @@
 # TF_VAR_github_app_installation_id, TF_VAR_github_app_private_key,
 # TF_VAR_cert_manager_route53_access_key_id,
 # TF_VAR_cert_manager_route53_secret_access_key,
-# TF_VAR_ddns_route53_access_key_id and TF_VAR_ddns_route53_secret_access_key
+# TF_VAR_ddns_route53_access_key_id, TF_VAR_ddns_route53_secret_access_key
+# and TF_VAR_tailscale_auth_key
 # (the Route53 keys come from `aws iam create-access-key` for the IAM users in
 # terraform/dns; see docs/route53-cutover.md). They are used only when a secret
 # does not exist yet (random or placeholder otherwise).

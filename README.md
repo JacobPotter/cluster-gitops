@@ -740,6 +740,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
+| `tailscale` | `platform/tailscale` | `tailscale` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
 | `local-path-postgres` | `platform/local-path-postgres` | `local-path-postgres` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |

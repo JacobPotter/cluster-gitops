@@ -11,6 +11,9 @@ hostname: webwizards-router
 
 # Required with an OAuth client secret. The tag must be defined in the tailnet
 # policy and granted to the OAuth client.
+# A logged-in router ignores a tag change. To apply one: update the tailnet
+# policy and OAuth client, sync, delete the old machine in the admin console,
+# delete the state Secret and restart deployment/tailscale-router.
 tags:
   - tag:k8s-router
 
