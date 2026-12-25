@@ -57,8 +57,8 @@ vault:
 
 # The https listener is open to the internet, so the public hostname has its own
 # allow list (templates/lan-only.yaml). On the LAN, Blocky resolves it to the
-# Gateway (platform/dns), so clients keep their LAN address. Never empty it: that
-# would put Vault's login on the internet.
+# Gateway (platform/dns), so clients keep their LAN address. An empty list locks
+# out every client; it does not open the route.
 allowedClientCIDRs:
   - 192.168.0.0/24
   - 10.42.0.0/16 # pods: VPN clients (platform/tailscale)
