@@ -226,13 +226,45 @@ You can manage secrets in Vault using any of the following methods:
   ```bash
   kubectl port-forward -n vault svc/vault 8200:8200
   export VAULT_ADDR="http://127.0.0.1:8200"
-  export VAULT_TOKEN="$(jq -r .root_token .vault-keys.json)" # or your Vault token
+  export VAULT_TOKEN="$(vault login -method=userpass -token-only username=admin)" # prompts for the password
   vault kv put -mount=secret <path> <KEY>=<VALUE>
   ```
 - **Option C: Vault Web UI**:
   - Access `http://vault.webwizards-lab` (LAN) or via port-forwarding.
-  - Authenticate using the root token or user credentials.
+  - Authenticate with the **Username** method as `admin`. The LAN address is
+    plain HTTP, so log in through the port-forward to keep the password off the
+    network.
   - Navigate to **Secrets** > **secret** > `<path>` and edit secret key-values.
+
+---
+
+#### Vault admin user
+
+`admin` is a `userpass` user with `admin-policy`
+(all KV secrets, plus the policies, auth methods and mounts Terraform manages).
+Use it instead of the root token. It can edit its own policy, so protect its
+password like the root token.
+
+`terraform/vault-config` manages the login method and the policy.
+`scripts/apply-terraform.sh` creates the user if it is missing, with the password
+in `VAULT_ADMIN_PASSWORD` (the rebuild passes `vault_admin_password` from the
+Ansible secrets), and never changes an existing one. To run the script as
+`admin`, export `VAULT_TOKEN` as in Option B.
+
+To create the user by hand or reset its password:
+
+```bash
+kubectl exec -it -n vault vault-0 -- sh -c '
+  trap "rm -f ~/.vault-token" EXIT
+  trap "exit 130" INT TERM
+  vault login -no-print &&
+  printf "New admin password: " && read -rs p && echo &&
+  printf %s "$p" | vault write auth/userpass/users/admin \
+    token_policies=admin-policy token_ttl=1h token_max_ttl=8h password=-'
+```
+
+`vault login` prompts for the root token; the `trap` removes the cached copy,
+even if you interrupt.
 
 ---
 

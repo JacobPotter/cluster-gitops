@@ -22,6 +22,9 @@
 # Token: VAULT_TOKEN from the environment, otherwise .root_token from the keys
 # file written by `vault operator init` (default: .vault-keys.json).
 #
+# After vault-config, the userpass user "admin" (admin-policy) is created with
+# VAULT_ADMIN_PASSWORD if it does not exist. An existing user is never changed.
+#
 # Seed values for baseline secrets are read from TF_VAR_poke_db_password,
 # TF_VAR_minio_root_user, TF_VAR_minio_root_password, TF_VAR_github_app_id,
 # TF_VAR_github_app_installation_id, TF_VAR_github_app_private_key,
@@ -34,6 +37,7 @@
 # does not exist yet (random or placeholder otherwise).
 #
 # Environment Variables:
+#   VAULT_ADMIN_PASSWORD  Password for the "admin" user when it is created
 #   VAULT_NAMESPACE   Namespace of the Vault service (default: vault)
 #   VAULT_KEYS_FILE   Keys file to read the root token from (default: .vault-keys.json)
 #   VAULT_LOCAL_PORT  Local port for the Vault port-forward (default: 18200)
@@ -157,6 +161,7 @@ vault_get() { # GET /v1/<path> with the token header from stdin; prints the body
 #   <terraform address> | <Vault API path to probe> | <jq test on the body> | <import id>
 VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_auth_backend.kubernetes|sys/auth|.data["kubernetes/"]|kubernetes'
+  'module.vault.vault_auth_backend.userpass|sys/auth|.data["userpass/"]|userpass'
   'module.vault.vault_mount.kv|sys/mounts|.data["secret/"]|secret'
   'module.vault.vault_kv_secret_v2.poke_db_api|secret/data/poke-db/api|.data.data|secret/data/poke-db/api'
   'module.vault.vault_kv_secret_v2.poke_db_postgres|secret/data/poke-db/postgres|.data.data|secret/data/poke-db/postgres'
@@ -190,6 +195,34 @@ import_existing() { # <tf dir> <entries...>
   done
 }
 
+ensure_admin_user() { # creates userpass/users/admin if missing; never updates it
+  local url="${VAULT_ADDR}/v1/auth/userpass/users/admin" status create_status
+  # "|| true": a failed connection still prints 000, so the case below reports it.
+  status="$(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}" | curl -s -o /dev/null -w '%{http_code}' -H @- "${url}" || true)"
+  case "${status}" in
+    200) echo "👤 Vault user 'admin' already exists; leaving it unchanged." ;;
+    404)
+      if [[ -z "${VAULT_ADMIN_PASSWORD:-}" ]]; then
+        echo "⚠️  Vault user 'admin' was not created: VAULT_ADMIN_PASSWORD is not set (README: Vault admin user)."
+        return 0
+      fi
+      # jq reads the password from the environment and the header comes from a
+      # file descriptor, so neither secret appears in process arguments.
+      create_status="$(jq -n '{password: env.VAULT_ADMIN_PASSWORD, token_policies: "admin-policy", token_ttl: "1h", token_max_ttl: "8h"}' |
+        curl -s -o /dev/null -w '%{http_code}' -H @<(printf 'X-Vault-Token: %s\n' "${VAULT_TOKEN}") --data-binary @- "${url}" || true)"
+      if [[ "${create_status}" != 2?? ]]; then
+        echo "❌ Error: could not create the Vault user 'admin' (HTTP ${create_status})." >&2
+        return 1
+      fi
+      echo "👤 Created Vault user 'admin'."
+      ;;
+    *)
+      echo "❌ Error: could not check for the Vault user 'admin' (HTTP ${status})." >&2
+      return 1
+      ;;
+  esac
+}
+
 APPLY_ARGS=(-input=false)
 if [[ "${AUTO_APPROVE}" == "true" ]]; then
   APPLY_ARGS+=(-auto-approve)
@@ -217,4 +250,7 @@ for stack in "${STACKS[@]}"; do
   esac
 
   "${TERRAFORM}" -chdir="${TF_DIR}" apply "${APPLY_ARGS[@]}"
+  if [[ "${stack}" == "vault-config" ]]; then
+    ensure_admin_user
+  fi
 done

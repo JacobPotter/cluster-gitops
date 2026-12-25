@@ -397,6 +397,7 @@
       environment: "{{ vault_seed_env | dict2items | selectattr('value') | items2dict }}"
       vars:
         vault_seed_env:
+          VAULT_ADMIN_PASSWORD: "{{ vault_admin_password | default('') }}"
           TF_VAR_poke_db_password: "{{ poke_db_password | default('') }}"
           TF_VAR_minio_root_user: "{{ minio_root_user | default('') }}"
           TF_VAR_minio_root_password: "{{ minio_root_password | default('') }}"
@@ -440,4 +441,5 @@
           - "Kubeconfig: export KUBECONFIG={{ kubeconfig_path }}"
           - "Argo CD admin password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
           - "Move the root token and recovery key in {{ vault_keys_file }} to your password manager, then delete the file."
+          - "If vault_admin_password was empty, create the Vault admin user (README: Vault admin user)."
           - "Watch the rollout: kubectl -n argocd get applications"
