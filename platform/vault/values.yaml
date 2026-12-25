@@ -57,8 +57,9 @@ vault:
 
 # The https listener is open to the internet, so the public hostname has its own
 # allow list (templates/lan-only.yaml). On the LAN, Blocky resolves it to the
-# Gateway (platform/dns), so clients keep their LAN address. An empty list locks
-# out every client; it does not open the route.
+# Gateway (platform/dns), so clients keep their LAN address. The list must not be
+# empty: the API server would reject the policy and leave the route without it,
+# so the chart fails to render instead.
 allowedClientCIDRs:
   - 192.168.0.0/24
   - 10.42.0.0/16 # pods: VPN clients (platform/tailscale)
