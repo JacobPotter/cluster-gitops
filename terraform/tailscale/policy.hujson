@@ -1,0 +1,27 @@
+// Tailnet policy for terraform/tailscale. This file REPLACES the live policy.
+// Before the first apply, export the live policy (admin console, Access
+// controls, or GET /api/v2/tailnet/-/acl) and merge every rule you rely on into
+// this file. The grants below only keep the default allow-all rule.
+{
+  // The router's tag. Only admins may apply it.
+  "tagOwners": {
+    "tag:k8s-router": ["autogroup:admin"],
+  },
+
+  // Approve the home LAN route automatically when the router advertises it
+  // (docs/vpn.md, step 1). No manual approval in the admin console.
+  "autoApprovers": {
+    "routes": {
+      "192.168.0.0/24": ["tag:k8s-router"],
+    },
+  },
+
+  // Default allow-all. Narrow this once the live policy is merged in.
+  "grants": [
+    {
+      "src": ["*"],
+      "dst": ["*"],
+      "ip":  ["*"],
+    },
+  ],
+}
