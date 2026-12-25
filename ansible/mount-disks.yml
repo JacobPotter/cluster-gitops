@@ -1,0 +1,16 @@
+# Formats and mounts the extra_disks in host_vars, and nothing else: no network,
+# package, firewall or k3s changes. A blank disk is formatted on the first run;
+# see tasks/extra-disks.yml for what is refused.
+#
+#   ansible-playbook mount-disks.yml --check --diff    # review first
+#   ansible-playbook mount-disks.yml
+#
+# See ansible/README.md.
+
+- name: Format and mount extra disks
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Format and mount extra disks
+      ansible.builtin.include_tasks: tasks/extra-disks.yml

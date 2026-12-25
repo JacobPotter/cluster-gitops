@@ -1,0 +1,43 @@
+# extra_disks (host_vars): whole-disk filesystems mounted by their stable
+# /dev/disk/by-id path. The disk must be blank: a disk that already has
+# partitions is refused, and community.general.filesystem refuses to replace an
+# existing filesystem (no force), so re-runs never reformat. Kubernetes does not
+# use these mounts. Shared by prepare-node.yml and mount-disks.yml.
+- name: Read the partition table of each extra disk
+  ansible.builtin.command:
+    argv: [lsblk, --noheadings, --list, --output, NAME, "{{ item.device }}"]
+  loop: "{{ extra_disks | default([]) }}"
+  register: prepare_extra_disk_layout
+  changed_when: false
+  check_mode: false
+
+- name: Refuse extra disks that already have partitions
+  ansible.builtin.assert:
+    that: item.stdout_lines | length == 1
+    fail_msg: >-
+      {{ item.item.device }} has partitions; format it by hand or clear it
+      before listing it in extra_disks.
+    quiet: true
+  loop: "{{ prepare_extra_disk_layout.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.device }}"
+
+- name: Create a filesystem on each extra disk
+  community.general.filesystem:
+    dev: "{{ item.device }}"
+    fstype: "{{ item.fstype | default('ext4') }}"
+    opts: "{{ '-L ' ~ item.label if item.label is defined else omit }}"
+  loop: "{{ extra_disks | default([]) }}"
+  loop_control:
+    label: "{{ item.device }}"
+
+- name: Mount each extra disk
+  ansible.posix.mount:
+    path: "{{ item.mount }}"
+    src: "{{ item.device }}"
+    fstype: "{{ item.fstype | default('ext4') }}"
+    opts: "{{ item.opts | default('defaults,nofail') }}"
+    state: mounted
+  loop: "{{ extra_disks | default([]) }}"
+  loop_control:
+    label: "{{ item.mount }}"

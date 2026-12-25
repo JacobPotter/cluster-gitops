@@ -38,3 +38,17 @@ libvirt_images_lv:
 # Memory the kubelet keeps out of allocatable for the VMs (and the OS), so pods
 # aren't scheduled into it. Keep total VM RAM within this.
 kubelet_system_reserved_memory: 16Gi
+
+# A 1 TB WD Blue HDD and a 500 GB WD Blue SSD (both SATA) for backups and bulk
+# data, not Kubernetes volumes. Blank disks: prepare-node.yml creates the ext4
+# filesystem on first run and never reformats it afterwards. nofail keeps the
+# node booting without them.
+extra_disks:
+  - device: /dev/disk/by-id/ata-WDC_WD10EZEX-00BBHA0_WD-WCC6Y4HUA3E9
+    mount: /mnt/hdd
+    fstype: ext4
+    label: hdd
+  - device: /dev/disk/by-id/ata-WDC_WDS500G2B0A-00SM50_21391C801860
+    mount: /mnt/ssd
+    fstype: ext4
+    label: ssd

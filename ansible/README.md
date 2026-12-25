@@ -22,6 +22,8 @@ reconciled from Git by `bootstrap/`.
   - `node_ip` and `node_hostname`
   - optional `node_static_network` (netplan by default; `manager: networkmanager` plus `connection:` edits an
     existing NetworkManager profile instead) and `root_lv` (grow the root LV)
+  - optional `extra_disks` (blank disks formatted ext4 on first run and mounted, for example `/mnt/hdd`; a disk with partitions is refused). `mount-disks.yml` applies only
+    this, without the rest of node setup
   - `k3s_node_labels` (placement, see `docs/node-placement.md`)
   - `k3s_node_name`, only when it differs from the host name
   - `kubelet_system_reserved_memory` (optional): kubelet `systemReserved` memory, written as a drop-in by

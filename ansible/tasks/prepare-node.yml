@@ -198,6 +198,9 @@
     shrink: false
   when: root_lv is defined
 
+- name: Format and mount extra disks
+  ansible.builtin.include_tasks: extra-disks.yml
+
 - name: Install packages k3s needs
   ansible.builtin.apt:
     name: [ca-certificates, curl, iptables]
