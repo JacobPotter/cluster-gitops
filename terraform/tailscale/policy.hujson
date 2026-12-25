@@ -1,7 +1,5 @@
-// Tailnet policy for terraform/tailscale. This file REPLACES the live policy.
-// Before the first apply, export the live policy (admin console, Access
-// controls, or GET /api/v2/tailnet/-/acl) and merge every rule you rely on into
-// this file. The grants below only keep the default allow-all rule.
+// Tailnet policy for terraform/tailscale. This file REPLACES the live policy, so
+// edit it here, not in the admin console.
 {
   // The router's tag. Only admins may apply it.
   "tagOwners": {
@@ -16,12 +14,22 @@
     },
   },
 
-  // Default allow-all. Narrow this once the live policy is merged in.
+  // Allow all connections.
   "grants": [
     {
       "src": ["*"],
       "dst": ["*"],
       "ip":  ["*"],
+    },
+  ],
+
+  // Tailscale SSH: members may SSH into their own devices, in check mode.
+  "ssh": [
+    {
+      "action": "check",
+      "src":    ["autogroup:member"],
+      "dst":    ["autogroup:self"],
+      "users":  ["autogroup:nonroot", "root"],
     },
   ],
 }
