@@ -11,7 +11,9 @@ Do steps 1 to 3 before merging, so the Application is healthy on its first sync.
 contains `platform/tailscale`: until the merge, `main` doesn't have its Vault resources. Admin console menu names may
 differ.
 
-1. **Tailnet policy** (<https://login.tailscale.com/admin/acls>). Define the tag and auto-approve the route:
+1. **Tailnet policy** (<https://login.tailscale.com/admin/acls>). Terraform owns this from `terraform/tailscale`, so
+   edit `policy.hujson` there, not the console; a console edit is reverted by the next apply. Define the tag and
+   auto-approve the route:
 
    ```json
    "tagOwners": { "tag:k8s-router": ["autogroup:admin"] },
@@ -46,9 +48,10 @@ differ.
    home, and `sudo tailscale set --accept-routes=false` when you're back: an accepted route takes priority over the
    directly connected LAN, so LAN traffic would go through the router pod and fail while the cluster is down. Don't
    accept routes on a machine that stays on the home LAN.
-6. **Split DNS** (admin console, DNS). Add `192.168.0.214` (Blocky) as a nameserver restricted to each of:
-   `webwizards-lab`, `home.arpa`, `herbal.webwizardssoftware.com` and `herbal-api.webwizardssoftware.com`. The last two
-   are LAN-only public names that must resolve to the Gateway.
+6. **Split DNS** (managed by `terraform/tailscale`; do not edit it in the console). Queries for `webwizards-lab`,
+   `home.arpa`, `herbal.webwizardssoftware.com`, `herbal-api.webwizardssoftware.com` and `vault.webwizardssoftware.com`
+   go to `192.168.0.214` (Blocky). The last three are LAN-only public names that must resolve to the Gateway. To apply
+   it, see [terraform/tailscale/README.md](../terraform/tailscale/README.md).
 
 ## Check
 

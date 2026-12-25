@@ -16,6 +16,7 @@ Bucket `webwizards-tfstate-124393376418` in account `124393376418`, region `us-e
 | `vault-config` | `vault-config/terraform.tfstate` | profile `dns-paid` | `VAULT_ADDR`, `VAULT_TOKEN` (Vault port-forward). All `TF_VAR_*` seeds are optional |
 | `minio-config` | `minio-config/terraform.tfstate` | profile `dns-paid` | `VAULT_ADDR`, `VAULT_TOKEN`, plus a MinIO port-forward on `127.0.0.1:19000` (`TF_VAR_minio_server` overrides it) |
 | `dns` | `dns/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE=dns-paid`, `TF_VAR_home_ip` (required) |
+| `tailscale` | `tailscale/terraform.tfstate` | profile `dns-paid` | `TF_VAR_tailscale_oauth_client_id`, `TF_VAR_tailscale_oauth_client_secret` (Tailscale OAuth client, scopes `policy_file` and `dns`) |
 
 Each `backend "s3"` block hardcodes `bucket`, `key`, `region` and `profile = "dns-paid"`, because backend blocks can't use variables. An explicit `profile` takes precedence over `AWS_PROFILE`, so the backend always reaches the paid account. This matters for `vault-kms`, whose provider runs in the free-tier account, and for `github`, `vault-config` and `minio-config`, which don't otherwise use AWS. `allowed_account_ids = ["124393376418"]` in every backend block refuses any other account.
 
