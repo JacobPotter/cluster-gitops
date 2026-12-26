@@ -1,0 +1,98 @@
+# Per-PR preview overrides. The herbal-natural-previews ApplicationSet
+# (bootstrap/files/herbal-natural-previews.yaml) also sets, per pull request N:
+#   image tags: sha-<head commit>
+#   hosts herbal-pr-N / herbal-api-pr-N.webwizardssoftware.com, with CORS,
+#   SITE_URL and S3_FILE_URL to match, and S3_PREFIX pr-N/
+
+# Own the herbal-natural-pr-N namespace, so closing the PR removes it.
+namespace:
+  manage: true
+
+# Region, currency and shipping after every sync; production ran it by hand.
+medusa:
+  setupHook: true
+
+postgres:
+  backup:
+    enabled: false
+
+# Uploaded files: served from their own bucket. The path is the bucket name.
+api:
+  mediaPath: /herbal-media-previews
+  minioReferenceGrant: true
+
+# No .webwizards-lab route: it is plain HTTP, where the cart cookie is not sent.
+routes:
+  lan:
+    hosts: []
+
+# Helm replaces lists, so this repeats values.yaml with the preview paths. The
+# role reads herbal-natural-preview/*, plus the shared pull credentials and Wix
+# client ID. There is no backup secret.
+vault:
+  role: herbal-natural-preview
+  secrets:
+    - name: ghcr-pull
+      path: herbal-natural/ghcr
+      type: kubernetes.io/dockerconfigjson
+      transformation:
+        excludeRaw: true
+        excludes:
+          - .*
+        templates:
+          .dockerconfigjson:
+            text: |-
+              {{- $auth := printf "%s:%s" .Secrets.username .Secrets.token | b64enc -}}
+              {"auths":{"ghcr.io":{"auth":"{{ $auth }}"}}}
+    - name: web-wix
+      path: herbal-natural/wix
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: web
+    - name: medusa-secrets
+      path: herbal-natural-preview/medusa
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    - name: medusa-stripe
+      path: herbal-natural-preview/stripe
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    - name: postgres-app
+      path: herbal-natural-preview/postgres
+      type: kubernetes.io/basic-auth
+      destinationLabels:
+        cnpg.io/reload: "true"
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          username:
+            text: medusa
+          password:
+            text: '{{ get .Secrets "POSTGRES_PASSWORD" }}'
+    - name: medusa-database
+      path: herbal-natural-preview/postgres
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          DATABASE_URL:
+            text: 'postgres://medusa:{{ get .Secrets "POSTGRES_PASSWORD" }}@postgres-rw:5432/medusa?sslmode=disable'
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    - name: medusa-s3
+      path: herbal-natural-preview/minio
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa

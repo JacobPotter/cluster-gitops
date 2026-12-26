@@ -32,6 +32,7 @@ cluster-gitops/
 │   ├── herbal-natural/                      # Herbal Natural storefront (Next.js) and Medusa backend
 │   │   ├── values.yaml                      # Shared defaults (image, LAN host, Vault secrets)
 │   │   ├── values-prod.yaml                 # Production image tag
+│   │   ├── values-preview.yaml              # PR preview overrides (tags/hosts set by ApplicationSet)
 │   │   └── templates/                       # web, HTTPRoute, Vault
 │   └── poke-db/                             # PokeDB application
 │       ├── values.yaml                      # Shared defaults (images, hosts, Vault secrets)
@@ -78,6 +79,7 @@ cluster-gitops/
 │   ├── files/poke-db-previews.yaml          # ApplicationSet for poke-db PR previews
 │   ├── files/portfolio-previews.yaml        # ApplicationSet for portfolio PR previews
 │   ├── files/wwsd-site-previews.yaml        # ApplicationSet for Web Wizards site PR previews
+│   ├── files/herbal-natural-previews.yaml   # ApplicationSet for Herbal Natural PR previews
 │   └── templates/                           # Renders Applications, root app, ApplicationSets
 ├── ansible/                                 # k3s nodes: join agents (join-agent.yml), full rebuild + day-0 bootstrap (rebuild.yml)
 │   ├── rebuild.yml
@@ -158,8 +160,8 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, and `herbal-natural-sa` in `herbal-natural`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, and `secret/data/herbal-natural/*`).
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, and `herbal-natural-sa` in `herbal-natural` and `herbal-natural-pr-*`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, `secret/data/herbal-natural/*`, and `secret/data/herbal-natural-preview/*`).
    - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication. `apps/wwsd-site` does the same with `secret/wwsd-site/ghcr` and `wwsd-site-sa` for its `web` and `contact` Deployments.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
@@ -180,11 +182,11 @@ graph TD
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
 - `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`,
-  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, `wwsd-site-policy`, and `herbal-natural-policy`).
+  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, `wwsd-site-policy`, `herbal-natural-policy`, and `herbal-natural-preview-policy`).
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
-  `argocd`, `grafana`, `portfolio`, `wwsd-site`, and `herbal-natural`, each bound to its designated ServiceAccount(s).
+  `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, and `herbal-natural-preview`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, and `secret/herbal-natural/stripe`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, and `secret/herbal-natural-preview/{medusa,postgres,stripe}`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -356,6 +358,7 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/postgres` | `POSTGRES_PASSWORD` (generated; letters and digits only, it goes into a URL) |
 | `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
 | `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
+| `secret/herbal-natural-preview/{medusa,postgres,stripe,minio}` | The same for PR previews; Stripe test mode only |
 
 The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
 that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
@@ -475,6 +478,7 @@ MinIO provides internal S3-compatible object storage for cluster workloads.
   | `poke-assets` | objects under `previews/` expire after 7 days | `poke-db-worker` | `secret/poke-db/minio` | `poke-db-minio-secret` (poke-db and previews) |
   | `cluster-backups` | versioned; objects expire after 30 days, noncurrent versions after 7 | `backup-agent` | `secret/backup-agent/minio` | none yet |
   | `herbal-media` | objects are readable without credentials | `herbal-natural-media` | `secret/herbal-natural/minio` | `medusa-s3` |
+  | `herbal-media-previews` | objects are readable without credentials | `herbal-natural-preview-media` | `secret/herbal-natural-preview/minio` | `medusa-s3` (previews) |
   | `cluster-backups/herbal-natural/` | as `cluster-backups` | `herbal-natural-backup` (upload only) | `secret/herbal-natural/backup` | `backup-s3` |
 
   Each user can read and write only its own bucket, except `herbal-natural-backup`, which can only upload. A Vault secret holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
@@ -752,6 +756,19 @@ node IP would move with it once the cluster has more than one node (#125).
      Contact form emails go to a mail catcher in the preview namespace, and the Vault role `wwsd-site-preview` can read
      only `secret/wwsd-site/ghcr`. To read the emails, run `kubectl port-forward -n wwsd-site-pr-<N> svc/mail 8025` and
      open `http://localhost:8025`.
+   - Herbal Natural (`bootstrap/files/herbal-natural-previews.yaml`): PRs in the private `JacobPotter/herbal_natural`
+     labeled `preview` get `herbal-natural-pr-<N>`, a full copy (storefront, Medusa, Postgres, Redis) on the LAN at
+     `https://herbal-pr-<N>.webwizardssoftware.com`, with the admin at `https://herbal-api-pr-<N>.webwizardssoftware.com/app`.
+     Each uses about 1.5-2 GiB on the stateful node, so keep one or two open. For each PR:
+     1. Map both names to `192.168.0.215` in `platform/dns/values.yaml` (`customDNS.mapping`) and merge.
+     2. Label the PR, then create an admin:
+        `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
+     3. Point the Stripe test-mode preview webhook at
+        `https://herbal-api-pr-<N>.webwizardssoftware.com/hooks/payment/stripe_stripe`; its keys are in
+        `secret/herbal-natural-preview/stripe`. Check the Medusa log: it answers `200` before verifying the signature.
+     4. After the PR closes, remove the DNS entries and run
+        `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
+        remove the Argo CD hook finalizer from a failed Job.
 
 ---
 
@@ -797,6 +814,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `poke-db-previews` (ApplicationSet) | `apps/poke-db` + `values-preview.yaml` | `poke-db-pr-<N>` | 1 |
 | `portfolio-previews` (ApplicationSet) | `apps/portfolio` + `values-preview.yaml` | `portfolio-pr-<N>` | 1 |
 | `wwsd-site-previews` (ApplicationSet) | `apps/wwsd-site` + `values-preview.yaml` | `wwsd-site-pr-<N>` | 1 |
+| `herbal-natural-previews` (ApplicationSet) | `apps/herbal-natural` + `values-preview.yaml` | `herbal-natural-pr-<N>` | 1 |
 
 Sync waves order creation only. Applications whose resources need CRDs from another Application (VSO, Gateway API)
 use `SkipDryRunOnMissingResource=true` plus a retry backoff, so they converge once the CRDs exist.

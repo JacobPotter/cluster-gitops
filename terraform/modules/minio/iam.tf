@@ -2,9 +2,10 @@
 
 locals {
   bucket_policies = {
-    "${var.assets_bucket}-rw"  = var.assets_bucket
-    "${var.backups_bucket}-rw" = var.backups_bucket
-    "${var.media_bucket}-rw"   = var.media_bucket
+    "${var.assets_bucket}-rw"         = var.assets_bucket
+    "${var.backups_bucket}-rw"        = var.backups_bucket
+    "${var.media_bucket}-rw"          = var.media_bucket
+    "${var.media_previews_bucket}-rw" = var.media_previews_bucket
   }
 }
 

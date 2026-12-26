@@ -54,6 +54,11 @@ locals {
       namespaces       = ["herbal-natural"]
       policy           = "herbal-natural-policy"
     }
+    "herbal-natural-preview" = {
+      service_accounts = ["herbal-natural-sa"]
+      namespaces       = ["herbal-natural-pr-*"]
+      policy           = "herbal-natural-preview-policy"
+    }
     "cert-manager" = {
       service_accounts = ["cert-manager"]
       namespaces       = ["cert-manager"]

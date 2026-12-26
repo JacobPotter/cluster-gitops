@@ -20,6 +20,10 @@ locals {
       bucket     = var.media_bucket
       vault_path = "herbal-natural/minio"
     }
+    "herbal-natural-preview-media" = {
+      bucket     = var.media_previews_bucket
+      vault_path = "herbal-natural-preview/minio"
+    }
     "herbal-natural-backup" = {
       bucket     = var.backups_bucket
       vault_path = "herbal-natural/backup"

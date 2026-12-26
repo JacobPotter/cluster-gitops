@@ -1,0 +1,15 @@
+{{- /*
+Release namespace as an Argo CD-managed resource, so deleting the Application
+deletes the namespace too. Enabled for previews only (values-preview.yaml):
+a namespace created with the CreateNamespace=true sync option is never
+deleted by Argo CD, and production must never lose its namespace with its
+Application.
+*/ -}}
+{{- if .Values.namespace.manage }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" .Release.Namespace) | nindent 4 }}
+{{- end }}

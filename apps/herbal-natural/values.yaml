@@ -1,5 +1,9 @@
 # Shared defaults for the Herbal Natural storefront and its Medusa backend.
-# Environment files: values-prod.yaml (image tags).
+# Environment files: values-prod.yaml (image tags), values-preview.yaml (PR previews).
+
+# Own the release namespace (templates/namespace.yaml). Previews only.
+namespace:
+  manage: false
 
 web:
   image:
@@ -18,6 +22,9 @@ web:
 
 # Medusa commerce backend (templates/medusa.yaml). The storefront does not use it yet.
 medusa:
+  # Run the store setup script after every sync (templates/medusa-setup.yaml).
+  # Previews only; in production it is run by hand.
+  setupHook: false
   image:
     repository: ghcr.io/jacobpotter/herbal_natural-medusa
     tag: latest
@@ -47,6 +54,8 @@ api:
     - 10.42.0.0/16 # pods: VPN clients (platform/tailscale)
   webhookPath: /hooks/payment/stripe_stripe
   mediaPath: /herbal-media
+  # Let this namespace's routes reach MinIO. Production's grant is in platform/minio.
+  minioReferenceGrant: false
 
 # CloudNativePG Cluster (templates/postgres.yaml). One instance: there is one
 # stateful node, and backups go to MinIO (templates/postgres-backup.yaml).
@@ -67,6 +76,7 @@ postgres:
     limits:
       memory: 768Mi
   backup:
+    enabled: true
     schedule: "15 7 * * *"
     timeZone: Etc/UTC
     # Objects under this prefix expire with the bucket's lifecycle rule (terraform/modules/minio).
