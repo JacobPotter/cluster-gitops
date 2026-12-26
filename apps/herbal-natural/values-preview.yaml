@@ -21,6 +21,11 @@ api:
   mediaPath: /herbal-media-previews
   minioReferenceGrant: true
 
+# Set to true after the setup in docs/crossplane.md: each preview then creates and
+# deletes its own Stripe webhook endpoint.
+stripeWebhook:
+  enabled: false
+
 # No .webwizards-lab route: it is plain HTTP, where the cart cookie is not sent.
 routes:
   lan:

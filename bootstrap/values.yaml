@@ -73,6 +73,12 @@ applications:
     namespace: tailscale
     syncWave: 0
 
+  # Runs OpenTofu modules in the cluster (docs/crossplane.md).
+  - name: crossplane
+    path: platform/crossplane
+    namespace: crossplane-system
+    syncWave: 0
+
   - name: argocd-config
     path: platform/argocd
     namespace: argocd

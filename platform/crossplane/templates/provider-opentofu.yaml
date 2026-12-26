@@ -1,0 +1,71 @@
+{{- /*
+Waves: Crossplane installs its own CRDs when it starts (wave 0), the Provider
+(wave 1) installs the opentofu.m.upbound.io CRDs, and only then can the
+ClusterProviderConfig (wave 2) exist.
+*/ -}}
+{{- with .Values.opentofu }}
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-opentofu
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "provider-opentofu") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  deploymentTemplate:
+    spec:
+      revisionHistoryLimit: 3
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              resources:
+                {{- toYaml .resources | nindent 16 }}
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-opentofu
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "provider-opentofu") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  package: {{ .package }}
+  runtimeConfigRef:
+    name: provider-opentofu
+---
+# Every Workspace uses this one. The credentials file is written next to the
+# module. Only the backend names it, so an AWS provider in a module ignores it.
+apiVersion: opentofu.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "provider-opentofu") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  credentials:
+    - filename: state-credentials
+      source: Secret
+      secretRef:
+        namespace: {{ $.Release.Namespace }}
+        name: {{ .state.credentialsSecret }}
+        key: credentials
+  configuration: |
+    terraform {
+      backend "s3" {
+        bucket                   = "{{ .state.bucket }}"
+        workspace_key_prefix     = "crossplane"
+        key                      = "crossplane.tfstate"
+        region                   = "{{ .state.region }}"
+        allowed_account_ids      = ["{{ .state.accountId }}"]
+        shared_credentials_files = ["state-credentials"]
+        encrypt                  = true
+        use_lockfile             = true
+      }
+    }
+{{- end }}

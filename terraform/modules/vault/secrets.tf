@@ -336,6 +336,24 @@ resource "vault_kv_secret_v2" "herbal_natural_preview_stripe" {
   }
 }
 
+# Access key of the crossplane-opentofu IAM user (terraform/state-backend), for
+# the state of the modules Crossplane runs (docs/crossplane.md). Seeded as a
+# placeholder and replaced in Vault.
+resource "vault_kv_secret_v2" "crossplane_opentofu_state" {
+  mount = vault_mount.kv.path
+  name  = "crossplane/opentofu-state"
+  data_json_wo = jsonencode({
+    "access-key-id"     = local.placeholder
+    "secret-access-key" = local.placeholder
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
 # Tailscale OAuth client secret for the subnet router (docs/vpn.md), created in
 # the Tailscale admin console. A placeholder is seeded without a TF_VAR value;
 # until it is replaced in Vault the router pod cannot log in.

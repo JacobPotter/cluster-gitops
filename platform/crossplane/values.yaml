@@ -1,0 +1,48 @@
+# Values for the upstream crossplane-stable/crossplane chart. Crossplane is here
+# only to run provider-opentofu (docs/crossplane.md).
+crossplane:
+  revisionHistoryLimit: 3
+  rbacManager:
+    revisionHistoryLimit: 3
+  provider:
+    # Namespaced Workspaces only; the cluster-scoped legacy kind gets no CRD.
+    defaultActivations:
+      - workspaces.opentofu.m.upbound.io
+  # Deletion protection between resources: unused, and it adds an admission webhook.
+  usages:
+    enabled: false
+
+# The provider image bundles OpenTofu (v1.2.1: OpenTofu 1.13.10).
+opentofu:
+  package: xpkg.upbound.io/upbound/provider-opentofu:v1.2.1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+  # State of every Workspace, in the shared bucket (docs/terraform-state.md) as
+  # crossplane/<workspace>/crossplane.tfstate. The IAM user crossplane-opentofu
+  # (terraform/state-backend) can only reach these keys.
+  state:
+    bucket: webwizards-tfstate-124393376418
+    region: us-east-2
+    accountId: "124393376418"
+    credentialsSecret: opentofu-state
+
+vault:
+  role: crossplane
+  serviceAccount: crossplane # created by the upstream chart
+  secrets:
+    - name: opentofu-state
+      path: crossplane/opentofu-state
+      transformation:
+        excludeRaw: true
+        excludes: [".*"]
+        templates:
+          credentials:
+            text: |-
+              [default]
+              aws_access_key_id = {{ get .Secrets "access-key-id" }}
+              aws_secret_access_key = {{ get .Secrets "secret-access-key" }}

@@ -1,0 +1,42 @@
+{{- /*
+A Stripe webhook endpoint for this release's own hostname. Crossplane runs the
+OpenTofu module and writes the signing secret to the Secret stripe-webhook, which
+Medusa reads (medusa.yaml, wave 2). The Workspace is healthy only once the
+endpoint exists, so Argo CD starts Medusa after it.
+
+Argo CD deletes waves in reverse and waits for each: `tofu destroy` runs while the
+Stripe key (medusa-stripe, wave 0) is still there.
+*/ -}}
+{{- with .Values.stripeWebhook }}
+{{- if .enabled }}
+apiVersion: opentofu.m.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  name: stripe-webhook
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "stripe-webhook") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    # The state key. The default, metadata.name, would be shared by every preview.
+    crossplane.io/external-name: {{ $.Release.Namespace }}-stripe-webhook
+spec:
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: default
+  forProvider:
+    source: Remote
+    module: {{ .moduleSource }}
+    env:
+      - name: STRIPE_API_KEY
+        secretKeyRef:
+          name: medusa-stripe
+          key: STRIPE_API_KEY
+    varmap:
+      url: https://{{ $.Values.api.host }}{{ $.Values.api.webhookPath }}
+      description: {{ $.Release.Namespace }} (cluster-gitops)
+      enabled_events:
+        {{- toYaml .events | nindent 8 }}
+  writeConnectionSecretToRef:
+    name: stripe-webhook
+{{- end }}
+{{- end }}

@@ -14,6 +14,7 @@ locals {
     "cert-manager-policy"           = "cert-manager.hcl"
     "ddns-policy"                   = "ddns.hcl"
     "tailscale-policy"              = "tailscale.hcl"
+    "crossplane-policy"             = "crossplane.hcl"
   }
 }
 

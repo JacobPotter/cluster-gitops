@@ -57,6 +57,19 @@ api:
   # Let this namespace's routes reach MinIO. Production's grant is in platform/minio.
   minioReferenceGrant: false
 
+# Stripe webhook endpoint for api.host, created by Crossplane with OpenTofu
+# (templates/stripe-webhook.yaml, docs/crossplane.md). When off, Medusa uses
+# STRIPE_WEBHOOK_SECRET from Vault. Previews only.
+stripeWebhook:
+  enabled: false
+  # Pulled from this (public) repository.
+  moduleSource: git::https://github.com/JacobPotter/cluster-gitops.git//terraform/modules/stripe-webhook?ref=main
+  events:
+    - payment_intent.succeeded
+    - payment_intent.amount_capturable_updated
+    - payment_intent.payment_failed
+    - payment_intent.partially_funded
+
 # CloudNativePG Cluster (templates/postgres.yaml). One instance: there is one
 # stateful node, and backups go to MinIO (templates/postgres-backup.yaml).
 postgres:

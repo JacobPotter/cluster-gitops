@@ -242,6 +242,28 @@ check_lan_hosts_not_public() {
   fi
 }
 
+# The previews' Stripe webhook is a switch (docs/crossplane.md), so the renders
+# above can skip its templates. Render them with it on.
+render_stripe_webhook() {
+  local render="$render_dir/apps_herbal-natural-preview-stripe-webhook.yaml"
+  if ! helm template herbal-natural "$root/apps/herbal-natural" -n herbal-natural \
+    -f "$root/apps/herbal-natural/values-preview.yaml" \
+    --set stripeWebhook.enabled=true > "$render"; then
+    echo "Stripe webhook check: could not render apps/herbal-natural with stripeWebhook.enabled" >&2
+    status=1
+    return
+  fi
+  # The Secret the Workspace writes is the one Medusa reads.
+  if ! grep -q '^kind: Workspace$' "$render" ||
+    ! grep -A1 'writeConnectionSecretToRef:' "$render" | grep -q 'name: stripe-webhook$' ||
+    ! grep -B1 -A3 'key: signing_secret' "$render" | grep -q 'name: stripe-webhook$'; then
+    echo "Stripe webhook check: the Workspace and Medusa must share the Secret stripe-webhook" >&2
+    status=1
+  fi
+}
+
+# Before the checks below, which read every render.
+render_stripe_webhook
 check_tls_cutover_pairing
 check_revision_history_limit
 check_lan_hosts_not_public

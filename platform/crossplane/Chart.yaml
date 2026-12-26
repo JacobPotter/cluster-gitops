@@ -1,0 +1,12 @@
+apiVersion: v2
+name: platform-crossplane
+description: Crossplane with provider-opentofu, which runs OpenTofu modules in the cluster from Workspace resources.
+type: application
+version: 0.1.0
+dependencies:
+  - name: crossplane
+    version: 2.5.0
+    repository: https://charts.crossplane.io/stable
+  - name: common
+    version: 0.1.0
+    repository: file://../../charts/common
