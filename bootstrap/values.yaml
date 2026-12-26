@@ -44,6 +44,12 @@ applications:
     syncWave: -2
     serverSideApply: true   # The TestRun CRD exceeds the client-side apply annotation limit.
 
+  - name: hcp-terraform-operator
+    path: platform/hcp-terraform-operator
+    namespace: hcp-terraform-operator
+    syncWave: -2
+    serverSideApply: true   # The AgentPool CRD exceeds the client-side apply annotation limit.
+
   - name: cert-manager
     path: platform/cert-manager
     namespace: cert-manager

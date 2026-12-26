@@ -1,0 +1,6 @@
+dependencies:
+- name: hcp-terraform-operator
+  repository: https://helm.releases.hashicorp.com
+  version: 2.12.1
+digest: sha256:8b33870ab3c06509479bbd9146492a8c27517fd549f5125437b239a6d89e30bb
+generated: "2026-12-26T11:00:19.087951-05:00"

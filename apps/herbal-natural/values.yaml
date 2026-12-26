@@ -57,6 +57,23 @@ api:
   # Let this namespace's routes reach MinIO. Production's grant is in platform/minio.
   minioReferenceGrant: false
 
+# Stripe webhook endpoint for api.host, created by the HCP Terraform operator
+# (templates/stripe-webhook.yaml). Off while `organization` is empty: Medusa then
+# uses STRIPE_WEBHOOK_SECRET from Vault. Previews only.
+stripeWebhook:
+  # HCP Terraform organization
+  organization: ""
+  terraformVersion: 1.17.3
+  # Pulled from this (public) repository by HCP Terraform.
+  moduleSource: git::https://github.com/JacobPotter/cluster-gitops.git//terraform/modules/stripe-webhook?ref=main
+  # Secret with the HCP Terraform API token (key `token`)
+  tokenSecret: hcp-terraform
+  events:
+    - payment_intent.succeeded
+    - payment_intent.amount_capturable_updated
+    - payment_intent.payment_failed
+    - payment_intent.partially_funded
+
 # CloudNativePG Cluster (templates/postgres.yaml). One instance: there is one
 # stateful node, and backups go to MinIO (templates/postgres-backup.yaml).
 postgres:

@@ -336,6 +336,23 @@ resource "vault_kv_secret_v2" "herbal_natural_preview_stripe" {
   }
 }
 
+# HCP Terraform API token for platform/hcp-terraform-operator. It must be able to
+# start runs: an owners team or user token, not an organization token. Seeded as a
+# placeholder and replaced in Vault.
+resource "vault_kv_secret_v2" "hcp_terraform_operator" {
+  mount = vault_mount.kv.path
+  name  = "hcp-terraform/operator"
+  data_json_wo = jsonencode({
+    token = local.placeholder
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
 # Tailscale OAuth client secret for the subnet router (docs/vpn.md), created in
 # the Tailscale admin console. A placeholder is seeded without a TF_VAR value;
 # until it is replaced in Vault the router pod cannot log in.

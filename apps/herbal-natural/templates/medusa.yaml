@@ -54,6 +54,11 @@ service:
       targetPort: http
 {{- end -}}
 {{- $spec := include "herbal-natural.medusa" . | fromYaml }}
+{{- /* Overrides the value from Vault (envFrom). The pod waits until the endpoint exists. */}}
+{{- if .Values.stripeWebhook.organization }}
+{{- $ref := dict "name" "stripe-webhook-module-outputs" "key" "signing_secret" }}
+{{- $_ := set $spec "env" (append $spec.env (dict "name" "STRIPE_WEBHOOK_SECRET" "valueFrom" (dict "secretKeyRef" $ref))) }}
+{{- end }}
 {{- $args := dict "root" $ "name" "medusa" "spec" $spec }}
 {{- $wave := dict "argocd.argoproj.io/sync-wave" "2" }}
 {{- $deployment := include "common.deployment" $args | fromYaml }}

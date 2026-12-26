@@ -1,0 +1,74 @@
+{{- /*
+A Stripe webhook endpoint for this release's own hostname. The Module writes the
+signing secret to the Secret stripe-webhook-module-outputs, which Medusa needs to
+start (medusa.yaml).
+
+Argo CD deletes waves in reverse and waits for each. The Workspace (wave 1) runs
+`terraform destroy` before its finalizer is released, so the API token Secret
+(wave 0) is still there. The Module has nothing left to destroy itself.
+*/ -}}
+{{- with .Values.stripeWebhook }}
+{{- if .organization }}
+apiVersion: app.terraform.io/v1alpha2
+kind: Workspace
+metadata:
+  name: stripe-webhook
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "stripe-webhook") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  organization: {{ .organization }}
+  name: {{ $.Release.Namespace }}-stripe-webhook
+  description: Stripe webhook endpoint for {{ $.Values.api.host }}
+  token:
+    secretKeyRef:
+      name: {{ .tokenSecret }}
+      key: token
+  applyMethod: auto
+  deletionPolicy: destroy
+  terraformVersion: {{ .terraformVersion }}
+  environmentVariables:
+    - name: STRIPE_API_KEY
+      sensitive: true
+      valueFrom:
+        secretKeyRef:
+          name: medusa-stripe
+          key: STRIPE_API_KEY
+  terraformVariables:
+    - name: url
+      value: https://{{ $.Values.api.host }}{{ $.Values.api.webhookPath }}
+    - name: enabled_events
+      hcl: true
+      value: {{ toJson .events | quote }}
+    - name: description
+      value: {{ $.Release.Namespace }} (cluster-gitops)
+---
+apiVersion: app.terraform.io/v1alpha2
+kind: Module
+metadata:
+  name: stripe-webhook
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "stripe-webhook") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  organization: {{ .organization }}
+  token:
+    secretKeyRef:
+      name: {{ .tokenSecret }}
+      key: token
+  deletionPolicy: retain
+  module:
+    source: {{ .moduleSource }}
+  workspace:
+    name: {{ $.Release.Namespace }}-stripe-webhook
+  variables:
+    - name: url
+    - name: enabled_events
+    - name: description
+  outputs:
+    - name: signing_secret
+      sensitive: true
+{{- end }}
+{{- end }}

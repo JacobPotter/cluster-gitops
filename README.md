@@ -63,6 +63,7 @@ cluster-gitops/
 │   ├── alloy/                               # Alloy: node log agent + OTLP/Faro gateway (rum.* routes)
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── k6-operator/                         # Umbrella: grafana/k6-operator + TestRun CRDs (namespace k6-operator)
+│   ├── hcp-terraform-operator/              # Umbrella: hashicorp/hcp-terraform-operator + CRDs (docs/hcp-terraform.md)
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
 │   ├── maintenance/                         # 503 page for offline production hosts (wwsd-site, portfolio)
@@ -186,7 +187,7 @@ graph TD
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
   `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, and `herbal-natural-preview`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, and `secret/herbal-natural-preview/{medusa,postgres,stripe}`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,stripe}`, and `secret/hcp-terraform/operator`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -763,9 +764,9 @@ node IP would move with it once the cluster has more than one node (#125).
      1. Map both names to `192.168.0.215` in `platform/dns/values.yaml` (`customDNS.mapping`) and merge.
      2. Label the PR, then create an admin:
         `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
-     3. Point the Stripe test-mode preview webhook at
-        `https://herbal-api-pr-<N>.webwizardssoftware.com/hooks/payment/stripe_stripe`; its keys are in
-        `secret/herbal-natural-preview/stripe`. Check the Medusa log: it answers `200` before verifying the signature.
+     3. The Stripe webhook endpoint is created and deleted with the preview by the HCP Terraform operator
+        (`docs/hcp-terraform.md`), using `STRIPE_API_KEY` from `secret/herbal-natural-preview/stripe`. Medusa waits for it
+        to start. Check the Medusa log after a test event: it answers `200` before verifying the signature.
      4. After the PR closes, remove the DNS entries and run
         `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
         remove the Argo CD hook finalizer from a failed Job.
@@ -793,6 +794,7 @@ kubectl apply -f bootstrap/root-app.yaml
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
 | `cloudnative-pg` (server-side apply) | `platform/cloudnative-pg` | `cnpg-system` | -2 |
 | `k6-operator` (server-side apply) | `platform/k6-operator` | `k6-operator` | -2 |
+| `hcp-terraform-operator` (server-side apply) | `platform/hcp-terraform-operator` | `hcp-terraform-operator` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
