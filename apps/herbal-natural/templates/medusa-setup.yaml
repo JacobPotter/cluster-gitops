@@ -1,6 +1,6 @@
 {{- /*
-Region, currency and shipping (src/scripts/setup.ts), once the pods are
-healthy. Safe to run on every sync. Previews only (medusa.setupHook).
+Region, currency and shipping (src/scripts/setup.ts), then the admin user if
+medusa.admin.email is set (files/create-admin.js), once the pods are healthy. Safe to run on every sync. Previews only (medusa.setupHook).
 */ -}}
 {{- if .Values.medusa.setupHook }}
 apiVersion: batch/v1
@@ -29,7 +29,11 @@ spec:
         {{- end }}
       securityContext:
         {{- include "herbal-natural.medusaPodSecurityContext" . | nindent 8 }}
+      {{- if .Values.medusa.admin.email }}
+      initContainers:
+      {{- else }}
       containers:
+      {{- end }}
         - name: setup
           image: {{ include "common.image" .Values.medusa.image }}
           command: ["node_modules/.bin/medusa", "exec", "./src/scripts/setup.js"]
@@ -41,6 +45,34 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+      {{- if .Values.medusa.admin.email }}
+      containers:
+        - name: admin
+          image: {{ include "common.image" .Values.medusa.image }}
+          command: ["node", "-e"]
+          args:
+            - |
+              {{- .Files.Get "files/create-admin.js" | nindent 14 }}
+          securityContext:
+            {{- include "herbal-natural.medusaSecurityContext" . | nindent 12 }}
+          {{- $env := include "herbal-natural.medusaEnv" . | fromYaml }}
+          {{- $password := dict "name" "medusa-admin" "key" "ADMIN_PASSWORD" }}
+          env:
+            {{- toYaml $env.env | nindent 12 }}
+            - name: ADMIN_EMAIL
+              value: {{ .Values.medusa.admin.email | quote }}
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- toYaml $password | nindent 18 }}
+          envFrom:
+            {{- toYaml $env.envFrom | nindent 12 }}
+          resources:
+            {{- toYaml .Values.medusa.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      {{- end }}
       volumes:
         - name: tmp
           emptyDir:

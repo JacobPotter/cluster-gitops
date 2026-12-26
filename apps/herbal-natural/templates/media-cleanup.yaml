@@ -1,0 +1,65 @@
+{{- /*
+Deletes the preview's uploaded files when its Application is deleted, before
+anything else goes. Argo CD retries a failed hook, and keeps the preview until it
+succeeds. Previews only (mediaCleanup.enabled).
+*/ -}}
+{{- if .Values.mediaCleanup.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: media-cleanup
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "media-cleanup") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PreDelete
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "common.labels" (dict "root" $ "name" "media-cleanup") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "herbal-natural.medusaPodSecurityContext" . | nindent 8 }}
+      containers:
+        - name: cleanup
+          image: {{ include "common.image" .Values.mediaCleanup.image }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              {{- .Files.Get "files/media-cleanup.sh" | nindent 14 }}
+          securityContext:
+            {{- include "herbal-natural.medusaSecurityContext" . | nindent 12 }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: S3_PREFIX
+              value: {{ required "medusa.env.S3_PREFIX is required with mediaCleanup.enabled" .Values.medusa.env.S3_PREFIX | quote }}
+            - name: AWS_DEFAULT_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: medusa-s3
+                  key: S3_REGION
+                  optional: true
+          envFrom:
+            - secretRef:
+                name: medusa-s3
+                optional: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

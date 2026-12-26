@@ -8,9 +8,15 @@
 namespace:
   manage: true
 
-# Region, currency and shipping after every sync; production ran it by hand.
+# Region, currency, shipping and the admin user after every sync; production ran
+# it by hand. All previews share the admin password (medusa-admin below).
 medusa:
   setupHook: true
+  admin:
+    email: admin@example.com
+  env:
+    # Placeholder; the ApplicationSet sets pr-N/.
+    S3_PREFIX: pr-0/
 
 postgres:
   backup:
@@ -20,6 +26,10 @@ postgres:
 api:
   mediaPath: /herbal-media-previews
   minioReferenceGrant: true
+
+# Delete the uploads under S3_PREFIX when the preview closes.
+mediaCleanup:
+  enabled: true
 
 # Each preview creates and deletes its own Stripe webhook endpoint
 # (docs/crossplane.md).
@@ -63,6 +73,11 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: medusa
+    # Read only by the medusa-setup Job.
+    - name: medusa-admin
+      path: herbal-natural-preview/admin
+      transformation:
+        excludeRaw: true
     - name: medusa-stripe
       path: herbal-natural-preview/stripe
       transformation:

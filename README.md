@@ -188,7 +188,7 @@ graph TD
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
   `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, `herbal-natural-preview`, and `crossplane`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,stripe}`, and `secret/crossplane/opentofu-state`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,admin,stripe}`, and `secret/crossplane/opentofu-state`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -360,7 +360,7 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/postgres` | `POSTGRES_PASSWORD` (generated; letters and digits only, it goes into a URL) |
 | `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
 | `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
-| `secret/herbal-natural-preview/{medusa,postgres,stripe,minio}` | The same for PR previews; Stripe test mode only |
+| `secret/herbal-natural-preview/{medusa,postgres,admin,stripe,minio}` | The same for PR previews; Stripe test mode only |
 
 The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
 that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
@@ -762,15 +762,17 @@ node IP would move with it once the cluster has more than one node (#125).
      labeled `preview` get `herbal-natural-pr-<N>`, a full copy (storefront, Medusa, Postgres, Redis) on the LAN at
      `https://shop-<N>.herbal-preview.webwizardssoftware.com`, with the admin at
      `https://api-<N>.herbal-preview.webwizardssoftware.com/app`. DNS and the certificate cover every preview.
-     Each uses about 1.5-2 GiB on the stateful node, so keep one or two open. For each PR:
-     1. Label the PR, then create an admin:
-        `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
-     2. Stripe webhook, with the test-mode key in `secret/herbal-natural-preview/stripe`: nothing to do.
-        Crossplane creates and deletes the endpoint with the preview (`docs/crossplane.md`). Check the Medusa
-        log after a test event: it answers `200` before verifying the signature.
-     3. After the PR closes, run
-        `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
-        remove the Argo CD hook finalizer from a failed Job.
+     Each uses about 1.5-2 GiB on the stateful node, so keep one or two open. The label is the only manual step:
+     - **Admin login:** `admin@example.com`. Every preview uses the password in `secret/herbal-natural-preview/admin`; also
+       `kubectl -n herbal-natural-pr-<N> get secret medusa-admin -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d`.
+       After changing it in Vault, recreate open previews.
+     - **Stripe webhook:** Crossplane creates and deletes the endpoint (`docs/crossplane.md`), with the test-mode key in
+       `secret/herbal-natural-preview/stripe`. Check the Medusa log after a test event: it answers `200` before
+       verifying the signature.
+     - **Uploaded files:** the `media-cleanup` Job deletes `herbal-media-previews/pr-<N>/` before the preview goes. If it
+       fails (MinIO down, for example), Argo CD keeps the preview and retries. To skip it, remove the
+       `pre-delete-finalizer.argocd.argoproj.io` finalizers from the Application.
+     - If the namespace stays in `Terminating`, remove the Argo CD hook finalizer from a failed Job.
 
 ---
 

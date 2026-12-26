@@ -25,6 +25,10 @@ medusa:
   # Run the store setup script after every sync (templates/medusa-setup.yaml).
   # Previews only; in production it is run by hand.
   setupHook: false
+  # With setupHook, also create this admin user. Its password is ADMIN_PASSWORD in
+  # the Secret medusa-admin.
+  admin:
+    email: ""
   image:
     repository: ghcr.io/jacobpotter/herbal_natural-medusa
     tag: latest
@@ -56,6 +60,14 @@ api:
   mediaPath: /herbal-media
   # Let this namespace's routes reach MinIO. Production's grant is in platform/minio.
   minioReferenceGrant: false
+
+# Delete the files under medusa.env.S3_PREFIX when the Application is deleted
+# (templates/media-cleanup.yaml). Previews only.
+mediaCleanup:
+  enabled: false
+  image:
+    repository: amazon/aws-cli
+    tag: 2.43.5
 
 # Stripe webhook endpoint for api.host, created by Crossplane with OpenTofu
 # (templates/stripe-webhook.yaml, docs/crossplane.md). When off, Medusa uses
