@@ -63,6 +63,10 @@ service:
 {{- $wave := dict "argocd.argoproj.io/sync-wave" "2" }}
 {{- $deployment := include "common.deployment" $args | fromYaml }}
 {{- $_ := set $deployment.metadata "annotations" $wave }}
+{{- /* The default 10 minutes would fail the sync, and skip medusa-setup, while a run is queued. */}}
+{{- if .Values.stripeWebhook.organization }}
+{{- $_ := set $deployment.spec "progressDeadlineSeconds" 1800 }}
+{{- end }}
 {{- $service := include "common.service" $args | fromYaml }}
 {{- $_ := set $service.metadata "annotations" $wave }}
 {{ toYaml $deployment }}

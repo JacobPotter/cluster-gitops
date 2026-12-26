@@ -66,8 +66,10 @@ stripeWebhook:
   terraformVersion: 1.17.3
   # Pulled from this (public) repository by HCP Terraform.
   moduleSource: git::https://github.com/JacobPotter/cluster-gitops.git//terraform/modules/stripe-webhook?ref=main
-  # Secret with the HCP Terraform API token (key `token`)
+  # Secret with the HCP Terraform API token (key `token`), synced from this Vault
+  # KV path only while `organization` is set (templates/vault.yaml)
   tokenSecret: hcp-terraform
+  tokenPath: hcp-terraform/operator
   events:
     - payment_intent.succeeded
     - payment_intent.amount_capturable_updated

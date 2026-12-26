@@ -28,7 +28,8 @@ routes:
 
 # Helm replaces lists, so this repeats values.yaml with the preview paths. The
 # role reads herbal-natural-preview/*, plus the shared pull credentials, Wix client
-# ID and HCP Terraform token. There is no backup secret.
+# ID and HCP Terraform token (added by templates/vault.yaml when stripeWebhook is
+# on). There is no backup secret.
 vault:
   role: herbal-natural-preview
   secrets:
@@ -96,8 +97,3 @@ vault:
       rolloutRestartTargets:
         - kind: Deployment
           name: medusa
-    # The HCP Terraform API token, for stripeWebhook
-    - name: hcp-terraform
-      path: hcp-terraform/operator
-      transformation:
-        excludeRaw: true

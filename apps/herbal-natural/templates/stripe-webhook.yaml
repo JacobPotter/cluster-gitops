@@ -6,9 +6,14 @@ start (medusa.yaml).
 Argo CD deletes waves in reverse and waits for each. The Workspace (wave 1) runs
 `terraform destroy` before its finalizer is released, so the API token Secret
 (wave 0) is still there. The Module has nothing left to destroy itself.
+
+The operator starts a run only when the Module's spec changes, so restartedAt
+carries a hash of the values that are set on the Workspace.
 */ -}}
 {{- with .Values.stripeWebhook }}
 {{- if .organization }}
+{{- $url := printf "https://%s%s" $.Values.api.host $.Values.api.webhookPath }}
+{{- $description := printf "%s (cluster-gitops)" $.Release.Namespace }}
 apiVersion: app.terraform.io/v1alpha2
 kind: Workspace
 metadata:
@@ -37,12 +42,12 @@ spec:
           key: STRIPE_API_KEY
   terraformVariables:
     - name: url
-      value: https://{{ $.Values.api.host }}{{ $.Values.api.webhookPath }}
+      value: {{ $url }}
     - name: enabled_events
       hcl: true
       value: {{ toJson .events | quote }}
     - name: description
-      value: {{ $.Release.Namespace }} (cluster-gitops)
+      value: {{ $description }}
 ---
 apiVersion: app.terraform.io/v1alpha2
 kind: Module
@@ -59,6 +64,7 @@ spec:
       name: {{ .tokenSecret }}
       key: token
   deletionPolicy: retain
+  restartedAt: {{ list $url .events $description | toJson | sha256sum | quote }}
   module:
     source: {{ .moduleSource }}
   workspace:

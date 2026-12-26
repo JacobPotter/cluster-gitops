@@ -242,6 +242,32 @@ check_lan_hosts_not_public() {
   fi
 }
 
+# The previews' Stripe webhook is off until an HCP Terraform organization is set
+# (docs/hcp-terraform.md), so the renders above can skip its templates. Render
+# them with a placeholder organization.
+render_stripe_webhook() {
+  local render="$render_dir/apps_herbal-natural-preview-stripe-webhook.yaml" kind
+  if ! helm template herbal-natural "$root/apps/herbal-natural" -n herbal-natural \
+    -f "$root/apps/herbal-natural/values-preview.yaml" \
+    --set stripeWebhook.organization=ci > "$render"; then
+    echo "Stripe webhook check: could not render apps/herbal-natural with stripeWebhook.organization set" >&2
+    status=1
+    return
+  fi
+  for kind in Workspace Module; do
+    if ! grep -q "^kind: $kind$" "$render"; then
+      echo "Stripe webhook check: no $kind in apps/herbal-natural with stripeWebhook.organization set" >&2
+      status=1
+    fi
+  done
+  if ! grep -q 'name: stripe-webhook-module-outputs' "$render"; then
+    echo "Stripe webhook check: Medusa does not read the signing secret from stripe-webhook-module-outputs" >&2
+    status=1
+  fi
+}
+
+# Before the checks below, which read every render.
+render_stripe_webhook
 check_tls_cutover_pairing
 check_revision_history_limit
 check_lan_hosts_not_public

@@ -89,6 +89,7 @@ cluster-gitops/
 │   ├── vault-kms/                           # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 │   ├── vault-config/                        # Vault in-cluster config: applies modules/vault
 │   ├── minio-config/                        # MinIO buckets, users, policies: applies modules/minio
+│   ├── modules/stripe-webhook/              # Stripe webhook endpoint per preview, run by HCP Terraform (docs/hcp-terraform.md)
 │   ├── modules/vault/                       # KV mount, ACL policies (policies/*.hcl), Kubernetes auth roles, baseline secrets
 │   └── modules/minio/                       # Buckets + lifecycle, IAM policies, service users, credentials to Vault
 ├── scripts/
@@ -162,7 +163,7 @@ graph TD
 
 3. **Authentication & Access Control**:
    - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, and `herbal-natural-sa` in `herbal-natural` and `herbal-natural-pr-*`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, `secret/data/herbal-natural/*`, and `secret/data/herbal-natural-preview/*`).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, `secret/data/herbal-natural/*`, `secret/data/herbal-natural-preview/*`, and, for Herbal Natural previews, `secret/data/hcp-terraform/operator`).
    - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication. `apps/wwsd-site` does the same with `secret/wwsd-site/ghcr` and `wwsd-site-sa` for its `web` and `contact` Deployments.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
@@ -360,6 +361,7 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
 | `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
 | `secret/herbal-natural-preview/{medusa,postgres,stripe,minio}` | The same for PR previews; Stripe test mode only |
+| `secret/hcp-terraform/operator` | `token` (HCP Terraform owners team or user token, for the previews' Stripe webhooks; `docs/hcp-terraform.md`) |
 
 The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
 that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
@@ -764,9 +766,13 @@ node IP would move with it once the cluster has more than one node (#125).
      1. Map both names to `192.168.0.215` in `platform/dns/values.yaml` (`customDNS.mapping`) and merge.
      2. Label the PR, then create an admin:
         `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
-     3. The Stripe webhook endpoint is created and deleted with the preview by the HCP Terraform operator
-        (`docs/hcp-terraform.md`), using `STRIPE_API_KEY` from `secret/herbal-natural-preview/stripe`. Medusa waits for it
-        to start. Check the Medusa log after a test event: it answers `200` before verifying the signature.
+     3. Stripe webhook, with the test-mode keys in `secret/herbal-natural-preview/stripe`:
+        - With `stripeWebhook.organization` set in `values-preview.yaml`, the HCP Terraform operator creates and deletes
+          the endpoint with the preview (`docs/hcp-terraform.md`). Medusa waits for it to start.
+        - While it is empty (the default), point the test-mode preview webhook at
+          `https://herbal-api-pr-<N>.webwizardssoftware.com/hooks/payment/stripe_stripe` by hand.
+
+        Check the Medusa log after a test event: it answers `200` before verifying the signature.
      4. After the PR closes, remove the DNS entries and run
         `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
         remove the Argo CD hook finalizer from a failed Job.
