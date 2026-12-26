@@ -67,7 +67,7 @@ resource "minio_s3_bucket_policy" "media_public_read" {
 
 # The same for preview uploads, in their own bucket so that a preview cannot
 # touch production images. No lifecycle rule: a long-lived preview would lose its
-# images. Delete pr-<N>/ by hand after the PR closes.
+# images. Each preview deletes its own pr-<N>/ when it closes.
 resource "minio_s3_bucket_policy" "media_previews_public_read" {
   bucket = minio_s3_bucket.this[var.media_previews_bucket].bucket
   policy = jsonencode({

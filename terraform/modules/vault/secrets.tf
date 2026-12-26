@@ -285,7 +285,7 @@ resource "vault_kv_secret_v2" "herbal_natural_stripe" {
 # The same for Herbal Natural previews, so they never see production secrets.
 # All previews share these (role herbal-natural-preview).
 ephemeral "random_password" "herbal_natural_preview" {
-  for_each = toset(["jwt", "cookie", "postgres"])
+  for_each = toset(["jwt", "cookie", "postgres", "admin"])
 
   length  = 48
   special = false # the database password goes into a URL
@@ -311,6 +311,21 @@ resource "vault_kv_secret_v2" "herbal_natural_preview_postgres" {
   name  = "herbal-natural-preview/postgres"
   data_json_wo = jsonencode({
     POSTGRES_PASSWORD = ephemeral.random_password.herbal_natural_preview["postgres"].result
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# Password of the Medusa admin each preview creates.
+resource "vault_kv_secret_v2" "herbal_natural_preview_admin" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural-preview/admin"
+  data_json_wo = jsonencode({
+    ADMIN_PASSWORD = ephemeral.random_password.herbal_natural_preview["admin"].result
   })
   data_json_wo_version = 1
 

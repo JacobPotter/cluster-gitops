@@ -177,6 +177,7 @@ VAULT_CONFIG_IMPORTS=(
   'module.vault.vault_kv_secret_v2.herbal_natural_stripe|secret/data/herbal-natural/stripe|.data.data|secret/data/herbal-natural/stripe'
   'module.vault.vault_kv_secret_v2.herbal_natural_preview_medusa|secret/data/herbal-natural-preview/medusa|.data.data|secret/data/herbal-natural-preview/medusa'
   'module.vault.vault_kv_secret_v2.herbal_natural_preview_postgres|secret/data/herbal-natural-preview/postgres|.data.data|secret/data/herbal-natural-preview/postgres'
+  'module.vault.vault_kv_secret_v2.herbal_natural_preview_admin|secret/data/herbal-natural-preview/admin|.data.data|secret/data/herbal-natural-preview/admin'
   'module.vault.vault_kv_secret_v2.herbal_natural_preview_stripe|secret/data/herbal-natural-preview/stripe|.data.data|secret/data/herbal-natural-preview/stripe'
   'module.vault.vault_kv_secret_v2.crossplane_opentofu_state|secret/data/crossplane/opentofu-state|.data.data|secret/data/crossplane/opentofu-state'
   'module.vault.vault_kv_secret_v2.ddns|secret/data/dns/ddns|.data.data|secret/data/dns/ddns'
