@@ -16,19 +16,20 @@ The provider can read Secrets in every namespace (upstream's default).
 
 ## Setup (once)
 
-Do steps 1 to 3 before syncing `root-bootstrap`: the `crossplane` Application waits for its Vault role and secret.
+The `crossplane` Application is not healthy until its Vault role and secret (steps 2 and 3) exist.
 
 1. Create the IAM user `crossplane-opentofu`, which can only write its own state keys:
    `AWS_PROFILE=dns-paid terraform -chdir=terraform/state-backend apply`.
 2. Run `scripts/apply-terraform.sh vault-config`.
 3. Create the user's access key (`aws iam create-access-key --user-name crossplane-opentofu --profile dns-paid`) and put it
    in Vault at `secret/crossplane/opentofu-state`, keys `access-key-id` and `secret-access-key`.
-4. Sync `root-bootstrap`, and wait until the `crossplane` Application is healthy.
+4. Wait until the `crossplane` Application is healthy. Sync it by hand if it gave up retrying.
 
 For the Herbal Natural previews, also:
 
 5. Set `STRIPE_API_KEY` in `secret/herbal-natural-preview/stripe` to the Stripe **test** key. It is seeded empty.
-6. Set `stripeWebhook.enabled: true` in `apps/herbal-natural/values-preview.yaml`.
+6. `stripeWebhook.enabled` in `apps/herbal-natural/values-preview.yaml` turns the webhook on or off. When off, point a
+   Stripe endpoint at each preview by hand.
 
 ## Herbal Natural previews
 

@@ -765,13 +765,9 @@ node IP would move with it once the cluster has more than one node (#125).
      1. Map both names to `192.168.0.215` in `platform/dns/values.yaml` (`customDNS.mapping`) and merge.
      2. Label the PR, then create an admin:
         `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
-     3. Stripe webhook, with the test-mode keys in `secret/herbal-natural-preview/stripe`:
-        - With `stripeWebhook.enabled: true` in `values-preview.yaml`, Crossplane creates and deletes the endpoint with the
-          preview (`docs/crossplane.md`).
-        - While it is `false` (the default), point the test-mode preview webhook at
-          `https://herbal-api-pr-<N>.webwizardssoftware.com/hooks/payment/stripe_stripe` by hand.
-
-        Check the Medusa log after a test event: it answers `200` before verifying the signature.
+     3. Stripe webhook, with the test-mode key in `secret/herbal-natural-preview/stripe`: nothing to do.
+        Crossplane creates and deletes the endpoint with the preview (`docs/crossplane.md`). Check the Medusa
+        log after a test event: it answers `200` before verifying the signature.
      4. After the PR closes, remove the DNS entries and run
         `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
         remove the Argo CD hook finalizer from a failed Job.
@@ -785,7 +781,8 @@ The repository adopts the **App-of-Apps pattern** via `bootstrap/` to manage, re
 ### 1. Unified Bootstrap Deployment
 
 `bootstrap/` is a Helm chart: every entry in `bootstrap/values.yaml` becomes an Argo CD Application pointing at a chart in
-this repo. Apply the root Application once; it then manages itself and everything else:
+this repo. Apply the root Application once; it then manages itself and everything else, and changes to `bootstrap/` on
+`main` sync automatically. Removing an entry deletes its Application but leaves the workloads running:
 
 ```bash
 kubectl apply -f bootstrap/root-app.yaml
