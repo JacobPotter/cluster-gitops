@@ -1,20 +1,15 @@
 {{- /*
-A Stripe webhook endpoint for this release's own hostname. The Module writes the
-signing secret to the Secret stripe-webhook-module-outputs, which Medusa needs to
-start (medusa.yaml).
+A Stripe webhook endpoint for this release's own hostname. Crossplane runs the
+OpenTofu module and writes the signing secret to the Secret stripe-webhook, which
+Medusa reads (medusa.yaml, wave 2). The Workspace is healthy only once the
+endpoint exists, so Argo CD starts Medusa after it.
 
-Argo CD deletes waves in reverse and waits for each. The Workspace (wave 1) runs
-`terraform destroy` before its finalizer is released, so the API token Secret
-(wave 0) is still there. The Module has nothing left to destroy itself.
-
-The operator starts a run only when the Module's spec changes, so restartedAt
-carries a hash of the values that are set on the Workspace.
+Argo CD deletes waves in reverse and waits for each: `tofu destroy` runs while the
+Stripe key (medusa-stripe, wave 0) is still there.
 */ -}}
 {{- with .Values.stripeWebhook }}
-{{- if .organization }}
-{{- $url := printf "https://%s%s" $.Values.api.host $.Values.api.webhookPath }}
-{{- $description := printf "%s (cluster-gitops)" $.Release.Namespace }}
-apiVersion: app.terraform.io/v1alpha2
+{{- if .enabled }}
+apiVersion: opentofu.m.upbound.io/v1beta1
 kind: Workspace
 metadata:
   name: stripe-webhook
@@ -22,59 +17,26 @@ metadata:
     {{- include "common.labels" (dict "root" $ "name" "stripe-webhook") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    # The state key. The default, metadata.name, would be shared by every preview.
+    crossplane.io/external-name: {{ $.Release.Namespace }}-stripe-webhook
 spec:
-  organization: {{ .organization }}
-  name: {{ $.Release.Namespace }}-stripe-webhook
-  description: Stripe webhook endpoint for {{ $.Values.api.host }}
-  token:
-    secretKeyRef:
-      name: {{ .tokenSecret }}
-      key: token
-  applyMethod: auto
-  deletionPolicy: destroy
-  terraformVersion: {{ .terraformVersion }}
-  environmentVariables:
-    - name: STRIPE_API_KEY
-      sensitive: true
-      valueFrom:
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: default
+  forProvider:
+    source: Remote
+    module: {{ .moduleSource }}
+    env:
+      - name: STRIPE_API_KEY
         secretKeyRef:
           name: medusa-stripe
           key: STRIPE_API_KEY
-  terraformVariables:
-    - name: url
-      value: {{ $url }}
-    - name: enabled_events
-      hcl: true
-      value: {{ toJson .events | quote }}
-    - name: description
-      value: {{ $description }}
----
-apiVersion: app.terraform.io/v1alpha2
-kind: Module
-metadata:
-  name: stripe-webhook
-  labels:
-    {{- include "common.labels" (dict "root" $ "name" "stripe-webhook") | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "2"
-spec:
-  organization: {{ .organization }}
-  token:
-    secretKeyRef:
-      name: {{ .tokenSecret }}
-      key: token
-  deletionPolicy: retain
-  restartedAt: {{ list $url .events $description | toJson | sha256sum | quote }}
-  module:
-    source: {{ .moduleSource }}
-  workspace:
-    name: {{ $.Release.Namespace }}-stripe-webhook
-  variables:
-    - name: url
-    - name: enabled_events
-    - name: description
-  outputs:
-    - name: signing_secret
-      sensitive: true
+    varmap:
+      url: https://{{ $.Values.api.host }}{{ $.Values.api.webhookPath }}
+      description: {{ $.Release.Namespace }} (cluster-gitops)
+      enabled_events:
+        {{- toYaml .events | nindent 8 }}
+  writeConnectionSecretToRef:
+    name: stripe-webhook
 {{- end }}
 {{- end }}

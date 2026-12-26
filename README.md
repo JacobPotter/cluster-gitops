@@ -63,7 +63,7 @@ cluster-gitops/
 │   ├── alloy/                               # Alloy: node log agent + OTLP/Faro gateway (rum.* routes)
 │   ├── grafana/                             # Grafana with persistent storage and a LAN route
 │   ├── k6-operator/                         # Umbrella: grafana/k6-operator + TestRun CRDs (namespace k6-operator)
-│   ├── hcp-terraform-operator/              # Umbrella: hashicorp/hcp-terraform-operator + CRDs (docs/hcp-terraform.md)
+│   ├── crossplane/                          # Umbrella: Crossplane + provider-opentofu, runs OpenTofu modules (docs/crossplane.md)
 │   ├── metallb/                             # Umbrella: MetalLB + L2 pools for the Gateway and DNS LAN IPs
 │   ├── local-path-postgres/                 # Second local-path provisioner: Postgres volumes on /home
 │   ├── maintenance/                         # 503 page for offline production hosts (wwsd-site, portfolio)
@@ -89,7 +89,7 @@ cluster-gitops/
 │   ├── vault-kms/                           # Long-lived AWS resources: Vault auto-unseal KMS key + IAM policy
 │   ├── vault-config/                        # Vault in-cluster config: applies modules/vault
 │   ├── minio-config/                        # MinIO buckets, users, policies: applies modules/minio
-│   ├── modules/stripe-webhook/              # Stripe webhook endpoint per preview, run by HCP Terraform (docs/hcp-terraform.md)
+│   ├── modules/stripe-webhook/              # Stripe webhook endpoint per preview, run by Crossplane (docs/crossplane.md)
 │   ├── modules/vault/                       # KV mount, ACL policies (policies/*.hcl), Kubernetes auth roles, baseline secrets
 │   └── modules/minio/                       # Buckets + lifecycle, IAM policies, service users, credentials to Vault
 ├── scripts/
@@ -162,8 +162,8 @@ graph TD
    - Manages zero-downtime rolling updates via `rolloutRestartTargets` when secret values change in Vault.
 
 3. **Authentication & Access Control**:
-   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, and `herbal-natural-sa` in `herbal-natural` and `herbal-natural-pr-*`. Each role binds only its designated ServiceAccount(s).
-   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, `secret/data/herbal-natural/*`, `secret/data/herbal-natural-preview/*`, and, for Herbal Natural previews, `secret/data/hcp-terraform/operator`).
+   - Workloads authenticate to Vault using Kubernetes ServiceAccounts: `poke-db-sa` in `poke-db` and `poke-db-pr-*`, `minio-sa` in `minio`, `argocd-notifications-controller` in `argocd`, `grafana` in `monitoring`, `portfolio-sa` in `portfolio`, `wwsd-site-sa` in `wwsd-site`, `herbal-natural-sa` in `herbal-natural` and `herbal-natural-pr-*`, and `crossplane` in `crossplane-system`. Each role binds only its designated ServiceAccount(s).
+   - Least-privilege ACL policies restrict workloads to read only their designated KV-v2 secret paths (`secret/data/poke-db/*`, `secret/data/minio`, `secret/data/argocd/*`, `secret/data/grafana`, `secret/data/portfolio/*`, `secret/data/wwsd-site/*`, `secret/data/herbal-natural/*`, `secret/data/herbal-natural-preview/*`, and `secret/data/crossplane/opentofu-state`).
    - Private GHCR images: `apps/portfolio` syncs `secret/portfolio/ghcr` (`username`, and `token`, a GitHub PAT with only `read:packages`) into the `ghcr-pull` Secret of type `kubernetes.io/dockerconfigjson` through a VSO transformation template, and the `web` Deployment lists it in `imagePullSecrets`. `portfolio-sa` is used only for Vault authentication. `apps/wwsd-site` does the same with `secret/wwsd-site/ghcr` and `wwsd-site-sa` for its `web` and `contact` Deployments.
    - The KV-v2 mount, policies, the `auth/kubernetes` method and its roles, and the baseline secrets are declared in Terraform (`terraform/modules/vault`, applied by `terraform/vault-config`).
 
@@ -184,11 +184,11 @@ graph TD
 
 - `mounts.tf`: the KV-v2 secrets engine at `secret/`.
 - `policies/*.hcl`: one HCL policy per workload (`poke-db-policy`, `minio-policy`, `argocd-policy`,
-  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, `wwsd-site-policy`, `herbal-natural-policy`, and `herbal-natural-preview-policy`).
+  `grafana-policy`, which can read only `secret/grafana`, `portfolio-policy`, `wwsd-site-policy`, `herbal-natural-policy`, `herbal-natural-preview-policy`, and `crossplane-policy`).
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
-  `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, and `herbal-natural-preview`, each bound to its designated ServiceAccount(s).
+  `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, `herbal-natural-preview`, and `crossplane`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,stripe}`, and `secret/hcp-terraform/operator`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,stripe}`, and `secret/crossplane/opentofu-state`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -361,7 +361,6 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
 | `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
 | `secret/herbal-natural-preview/{medusa,postgres,stripe,minio}` | The same for PR previews; Stripe test mode only |
-| `secret/hcp-terraform/operator` | `token` (HCP Terraform owners team or user token, for the previews' Stripe webhooks; `docs/hcp-terraform.md`) |
 
 The shop is at `https://herbal.webwizardssoftware.com`, limited to the LAN by `templates/lan-only.yaml`; Blocky resolves
 that name to the Gateway. A device using another DNS server gets the public IP and may be refused. It is also served at
@@ -767,9 +766,9 @@ node IP would move with it once the cluster has more than one node (#125).
      2. Label the PR, then create an admin:
         `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
      3. Stripe webhook, with the test-mode keys in `secret/herbal-natural-preview/stripe`:
-        - With `stripeWebhook.organization` set in `values-preview.yaml`, the HCP Terraform operator creates and deletes
-          the endpoint with the preview (`docs/hcp-terraform.md`). Medusa waits for it to start.
-        - While it is empty (the default), point the test-mode preview webhook at
+        - With `stripeWebhook.enabled: true` in `values-preview.yaml`, Crossplane creates and deletes the endpoint with the
+          preview (`docs/crossplane.md`).
+        - While it is `false` (the default), point the test-mode preview webhook at
           `https://herbal-api-pr-<N>.webwizardssoftware.com/hooks/payment/stripe_stripe` by hand.
 
         Check the Medusa log after a test event: it answers `200` before verifying the signature.
@@ -800,11 +799,11 @@ kubectl apply -f bootstrap/root-app.yaml
 | `vault-secrets-operator` | `platform/vault-secrets-operator` | `vault` | -2 |
 | `cloudnative-pg` (server-side apply) | `platform/cloudnative-pg` | `cnpg-system` | -2 |
 | `k6-operator` (server-side apply) | `platform/k6-operator` | `k6-operator` | -2 |
-| `hcp-terraform-operator` (server-side apply) | `platform/hcp-terraform-operator` | `hcp-terraform-operator` | -2 |
 | `vault` (manual sync) | `platform/vault` | `vault` | -1 |
 | `gateway` | `platform/gateway` | `default` | 0 |
 | `dns` | `platform/dns` | `dns` | 0 |
 | `tailscale` | `platform/tailscale` | `tailscale` | 0 |
+| `crossplane` | `platform/crossplane` | `crossplane-system` | 0 |
 | `argocd-config` | `platform/argocd` | `argocd` | 0 |
 | `local-path-postgres` | `platform/local-path-postgres` | `local-path-postgres` | 0 |
 | `minio` | `platform/minio` | `minio` | 0 |

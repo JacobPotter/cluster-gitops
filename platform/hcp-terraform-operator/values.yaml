@@ -1,5 +1,0 @@
-# Values for the upstream hashicorp/hcp-terraform-operator chart. It watches every
-# namespace. Each Workspace and Module names a Secret in its own namespace that
-# holds the API token (Vault: secret/hcp-terraform/operator).
-hcp-terraform-operator:
-  replicaCount: 1

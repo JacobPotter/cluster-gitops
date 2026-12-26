@@ -54,19 +54,15 @@ service:
       targetPort: http
 {{- end -}}
 {{- $spec := include "herbal-natural.medusa" . | fromYaml }}
-{{- /* Overrides the value from Vault (envFrom). The pod waits until the endpoint exists. */}}
-{{- if .Values.stripeWebhook.organization }}
-{{- $ref := dict "name" "stripe-webhook-module-outputs" "key" "signing_secret" }}
+{{- /* Overrides the value from Vault (envFrom). */}}
+{{- if .Values.stripeWebhook.enabled }}
+{{- $ref := dict "name" "stripe-webhook" "key" "signing_secret" }}
 {{- $_ := set $spec "env" (append $spec.env (dict "name" "STRIPE_WEBHOOK_SECRET" "valueFrom" (dict "secretKeyRef" $ref))) }}
 {{- end }}
 {{- $args := dict "root" $ "name" "medusa" "spec" $spec }}
 {{- $wave := dict "argocd.argoproj.io/sync-wave" "2" }}
 {{- $deployment := include "common.deployment" $args | fromYaml }}
 {{- $_ := set $deployment.metadata "annotations" $wave }}
-{{- /* The default 10 minutes would fail the sync, and skip medusa-setup, while a run is queued. */}}
-{{- if .Values.stripeWebhook.organization }}
-{{- $_ := set $deployment.spec "progressDeadlineSeconds" 1800 }}
-{{- end }}
 {{- $service := include "common.service" $args | fromYaml }}
 {{- $_ := set $service.metadata "annotations" $wave }}
 {{ toYaml $deployment }}

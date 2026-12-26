@@ -1,0 +1,9 @@
+dependencies:
+- name: crossplane
+  repository: https://charts.crossplane.io/stable
+  version: 2.5.0
+- name: common
+  repository: file://../../charts/common
+  version: 0.1.0
+digest: sha256:1ddcfd57adc05a809fdb5b0f3051a55742899414d1801ffa4e815fc316cd1d35
+generated: "2026-12-26T11:41:10.830774-05:00"

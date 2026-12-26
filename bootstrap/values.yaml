@@ -44,12 +44,6 @@ applications:
     syncWave: -2
     serverSideApply: true   # The TestRun CRD exceeds the client-side apply annotation limit.
 
-  - name: hcp-terraform-operator
-    path: platform/hcp-terraform-operator
-    namespace: hcp-terraform-operator
-    syncWave: -2
-    serverSideApply: true   # The AgentPool CRD exceeds the client-side apply annotation limit.
-
   - name: cert-manager
     path: platform/cert-manager
     namespace: cert-manager
@@ -77,6 +71,12 @@ applications:
   - name: tailscale
     path: platform/tailscale
     namespace: tailscale
+    syncWave: 0
+
+  # Runs OpenTofu modules in the cluster (docs/crossplane.md).
+  - name: crossplane
+    path: platform/crossplane
+    namespace: crossplane-system
     syncWave: 0
 
   - name: argocd-config

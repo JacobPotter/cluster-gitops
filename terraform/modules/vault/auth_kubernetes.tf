@@ -74,6 +74,11 @@ locals {
       namespaces       = ["tailscale"]
       policy           = "tailscale-policy"
     }
+    "crossplane" = {
+      service_accounts = ["crossplane"]
+      namespaces       = ["crossplane-system"]
+      policy           = "crossplane-policy"
+    }
   }
 }
 

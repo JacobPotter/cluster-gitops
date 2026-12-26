@@ -18,6 +18,8 @@ Bucket `webwizards-tfstate-124393376418` in account `124393376418`, region `us-e
 | `dns` | `dns/terraform.tfstate` | profile `dns-paid` | `AWS_PROFILE=dns-paid`, `TF_VAR_home_ip` (required) |
 | `tailscale` | `tailscale/terraform.tfstate` | profile `dns-paid` | `TF_VAR_tailscale_oauth_client_id`, `TF_VAR_tailscale_oauth_client_secret` (Tailscale OAuth client, scopes `policy_file` and `dns`) |
 
+Crossplane keeps the state of the modules it runs in the same bucket, under `crossplane/` (`docs/crossplane.md`). Its IAM user, `crossplane-opentofu` in `state-backend`, can write only there.
+
 Each `backend "s3"` block hardcodes `bucket`, `key`, `region` and `profile = "dns-paid"`, because backend blocks can't use variables. An explicit `profile` takes precedence over `AWS_PROFILE`, so the backend always reaches the paid account. This matters for `vault-kms`, whose provider runs in the free-tier account, and for `github`, `vault-config` and `minio-config`, which don't otherwise use AWS. `allowed_account_ids = ["124393376418"]` in every backend block refuses any other account.
 
 **Assumption:** every operator machine has a working `dns-paid` profile, and `aws login --profile dns-paid` refreshes it when it expires. This now applies to every stack, including `scripts/apply-terraform.sh` and therefore `ansible/rebuild.yml`. Refresh the `dns-paid` session before a cluster rebuild, or the script's `terraform init` fails.

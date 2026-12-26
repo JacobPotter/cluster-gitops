@@ -336,14 +336,15 @@ resource "vault_kv_secret_v2" "herbal_natural_preview_stripe" {
   }
 }
 
-# HCP Terraform API token for platform/hcp-terraform-operator. It must be able to
-# start runs: an owners team or user token, not an organization token. Seeded as a
+# Access key of the crossplane-opentofu IAM user (terraform/state-backend), for
+# the state of the modules Crossplane runs (docs/crossplane.md). Seeded as a
 # placeholder and replaced in Vault.
-resource "vault_kv_secret_v2" "hcp_terraform_operator" {
+resource "vault_kv_secret_v2" "crossplane_opentofu_state" {
   mount = vault_mount.kv.path
-  name  = "hcp-terraform/operator"
+  name  = "crossplane/opentofu-state"
   data_json_wo = jsonencode({
-    token = local.placeholder
+    "access-key-id"     = local.placeholder
+    "secret-access-key" = local.placeholder
   })
   data_json_wo_version = 1
 

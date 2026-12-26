@@ -1,9 +1,1 @@
-{{- $vault := deepCopy .Values.vault }}
-{{- /* The HCP Terraform API token, only for releases with a managed Stripe webhook. */}}
-{{- with .Values.stripeWebhook }}
-{{- if .organization }}
-{{- $token := dict "name" .tokenSecret "path" .tokenPath "transformation" (dict "excludeRaw" true) }}
-{{- $_ := set $vault "secrets" (append $vault.secrets $token) }}
-{{- end }}
-{{- end }}
-{{ include "common.vault" (dict "root" $ "name" "herbal-natural" "vault" $vault) }}
+{{ include "common.vault" (dict "root" $ "name" "herbal-natural" "vault" .Values.vault) }}

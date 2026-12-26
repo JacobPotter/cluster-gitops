@@ -70,7 +70,7 @@ jobs:
       - name: Check formatting
         run: terraform fmt -check -recursive terraform/
 
-      # modules/stripe-webhook has no root configuration: HCP Terraform runs it.
+      # modules/stripe-webhook has no root configuration: Crossplane runs it.
       - name: Validate configurations
         run: |
           for stack in state-backend vault-config minio-config vault-kms dns github tailscale modules/stripe-webhook; do

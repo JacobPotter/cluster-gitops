@@ -21,15 +21,19 @@ api:
   mediaPath: /herbal-media-previews
   minioReferenceGrant: true
 
+# Set to true after the setup in docs/crossplane.md: each preview then creates and
+# deletes its own Stripe webhook endpoint.
+stripeWebhook:
+  enabled: false
+
 # No .webwizards-lab route: it is plain HTTP, where the cart cookie is not sent.
 routes:
   lan:
     hosts: []
 
 # Helm replaces lists, so this repeats values.yaml with the preview paths. The
-# role reads herbal-natural-preview/*, plus the shared pull credentials, Wix client
-# ID and HCP Terraform token (added by templates/vault.yaml when stripeWebhook is
-# on). There is no backup secret.
+# role reads herbal-natural-preview/*, plus the shared pull credentials and Wix
+# client ID. There is no backup secret.
 vault:
   role: herbal-natural-preview
   secrets:

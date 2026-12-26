@@ -1,9 +1,0 @@
-apiVersion: v2
-name: platform-hcp-terraform-operator
-description: HCP Terraform operator, which runs Terraform in HCP Terraform from Workspace and Module resources.
-type: application
-version: 0.1.0
-dependencies:
-  - name: hcp-terraform-operator
-    version: 2.12.1
-    repository: https://helm.releases.hashicorp.com
