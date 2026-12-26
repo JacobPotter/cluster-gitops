@@ -702,7 +702,7 @@ split DNS and limits are in [docs/vpn.md](docs/vpn.md).
 - **LAN-only enforcement**: the router forwards public 80/443 to the same Gateway, so a `SecurityPolicy` limits the port
   80 listener to `lanClientCIDRs` (`platform/gateway/values.yaml`), except for the public redirect route. The HTTPS
   listener is public: never put a `*.webwizards-lab` host on a route attached to it.
-- **LAN-only HTTPS**: `herbal`, `herbal-api` and `vault.webwizardssoftware.com` are on the HTTPS listener with their own
+- **LAN-only HTTPS**: `herbal`, `herbal-api`, `*.herbal-preview` and `vault.webwizardssoftware.com` are on the HTTPS listener with their own
   `SecurityPolicy`, and Blocky resolves them to the Gateway.
 
 ### Gateway VIP
@@ -760,15 +760,15 @@ node IP would move with it once the cluster has more than one node (#125).
      open `http://localhost:8025`.
    - Herbal Natural (`bootstrap/files/herbal-natural-previews.yaml`): PRs in the private `JacobPotter/herbal_natural`
      labeled `preview` get `herbal-natural-pr-<N>`, a full copy (storefront, Medusa, Postgres, Redis) on the LAN at
-     `https://herbal-pr-<N>.webwizardssoftware.com`, with the admin at `https://herbal-api-pr-<N>.webwizardssoftware.com/app`.
+     `https://shop-<N>.herbal-preview.webwizardssoftware.com`, with the admin at
+     `https://api-<N>.herbal-preview.webwizardssoftware.com/app`. DNS and the certificate cover every preview.
      Each uses about 1.5-2 GiB on the stateful node, so keep one or two open. For each PR:
-     1. Map both names to `192.168.0.215` in `platform/dns/values.yaml` (`customDNS.mapping`) and merge.
-     2. Label the PR, then create an admin:
+     1. Label the PR, then create an admin:
         `kubectl -n herbal-natural-pr-<N> exec -it deploy/medusa -- node_modules/.bin/medusa user -e <email> -p <password>`.
-     3. Stripe webhook, with the test-mode key in `secret/herbal-natural-preview/stripe`: nothing to do.
+     2. Stripe webhook, with the test-mode key in `secret/herbal-natural-preview/stripe`: nothing to do.
         Crossplane creates and deletes the endpoint with the preview (`docs/crossplane.md`). Check the Medusa
         log after a test event: it answers `200` before verifying the signature.
-     4. After the PR closes, remove the DNS entries and run
+     3. After the PR closes, run
         `mc rm --recursive --force <alias>/herbal-media-previews/pr-<N>/`. If the namespace stays in `Terminating`,
         remove the Argo CD hook finalizer from a failed Job.
 

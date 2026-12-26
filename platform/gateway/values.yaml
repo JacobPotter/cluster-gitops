@@ -15,7 +15,7 @@ lanClientCIDRs:
 
 # Wildcard certificate for the HTTPS listener, issued into tlsSecretName by
 # cert-manager (platform/cert-manager). A wildcard matches one label, so
-# *.poke-db is listed for the PR previews. jacoblpotter.me is the planned
+# *.poke-db and *.herbal-preview are listed for the PR previews. jacoblpotter.me is the planned
 # personal domain (terraform/dns var.personal_domain); change it here too if
 # another name is registered.
 # Enabled per docs/route53-cutover.md section 9 (both zones delegated, preview
@@ -30,6 +30,7 @@ certificate:
     - webwizardssoftware.com
     - "*.webwizardssoftware.com"
     - "*.poke-db.webwizardssoftware.com"
+    - "*.herbal-preview.webwizardssoftware.com"
     - jacoblpotter.me
     - "*.jacoblpotter.me"
   # Redirected from HTTP to HTTPS only while the certificate is enabled: the

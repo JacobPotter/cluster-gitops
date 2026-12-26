@@ -1,8 +1,8 @@
 # One preview environment per open PR labelled "preview" in
 # JacobPotter/herbal_natural: namespace herbal-natural-pr-<N>, its own Postgres
 # and Redis, the images CI published for the PR's head commit, and
-# https://herbal-pr-<N>.webwizardssoftware.com plus herbal-api-pr-<N>.
-# LAN devices need Blocky entries for both names (platform/dns).
+# https://shop-<N>.herbal-preview.webwizardssoftware.com plus api-<N>. DNS and the
+# certificate cover every name under herbal-preview, so a PR needs no entries.
 # Removing the label or closing the PR deletes the Application and the namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -47,22 +47,22 @@ spec:
               image:
                 tag: "sha-{{.head_short_sha_7}}"
               env:
-                SITE_URL: "https://herbal-pr-{{.number}}.webwizardssoftware.com"
+                SITE_URL: "https://shop-{{.number}}.herbal-preview.webwizardssoftware.com"
             medusa:
               image:
                 tag: "sha-{{.head_short_sha_7}}"
               env:
-                STORE_CORS: "https://herbal-pr-{{.number}}.webwizardssoftware.com"
-                ADMIN_CORS: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com"
-                AUTH_CORS: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com,https://herbal-pr-{{.number}}.webwizardssoftware.com"
-                S3_FILE_URL: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com/herbal-media-previews"
+                STORE_CORS: "https://shop-{{.number}}.herbal-preview.webwizardssoftware.com"
+                ADMIN_CORS: "https://api-{{.number}}.herbal-preview.webwizardssoftware.com"
+                AUTH_CORS: "https://api-{{.number}}.herbal-preview.webwizardssoftware.com,https://shop-{{.number}}.herbal-preview.webwizardssoftware.com"
+                S3_FILE_URL: "https://api-{{.number}}.herbal-preview.webwizardssoftware.com/herbal-media-previews"
                 S3_PREFIX: "pr-{{.number}}/"
             api:
-              host: "herbal-api-pr-{{.number}}.webwizardssoftware.com"
+              host: "api-{{.number}}.herbal-preview.webwizardssoftware.com"
             routes:
               public:
                 hosts:
-                  - "herbal-pr-{{.number}}.webwizardssoftware.com"
+                  - "shop-{{.number}}.herbal-preview.webwizardssoftware.com"
       destination:
         server: https://kubernetes.default.svc
         namespace: "herbal-natural-pr-{{.number}}"

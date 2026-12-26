@@ -1,7 +1,7 @@
 # Per-PR preview overrides. The herbal-natural-previews ApplicationSet
 # (bootstrap/files/herbal-natural-previews.yaml) also sets, per pull request N:
 #   image tags: sha-<head commit>
-#   hosts herbal-pr-N / herbal-api-pr-N.webwizardssoftware.com, with CORS,
+#   hosts shop-N / api-N.herbal-preview.webwizardssoftware.com, with CORS,
 #   SITE_URL and S3_FILE_URL to match, and S3_PREFIX pr-N/
 
 # Own the herbal-natural-pr-N namespace, so closing the PR removes it.
