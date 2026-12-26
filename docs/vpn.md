@@ -49,8 +49,8 @@ differ.
    directly connected LAN, so LAN traffic would go through the router pod and fail while the cluster is down. Don't
    accept routes on a machine that stays on the home LAN.
 6. **Split DNS** (managed by `terraform/tailscale`; do not edit it in the console). Queries for `webwizards-lab`,
-   `home.arpa`, `herbal.webwizardssoftware.com`, `herbal-api.webwizardssoftware.com` and `vault.webwizardssoftware.com`
-   go to `192.168.0.214` (Blocky). The last three are LAN-only public names that must resolve to the Gateway. To apply
+   `home.arpa`, and `herbal`, `herbal-api`, `herbal-preview` (with every name under it) and `vault` in
+   `webwizardssoftware.com` go to `192.168.0.214` (Blocky). The last four are LAN-only public names that must resolve to the Gateway. To apply
    it, see [terraform/tailscale/README.md](../terraform/tailscale/README.md).
 
 ## Check

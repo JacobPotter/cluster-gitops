@@ -17,6 +17,13 @@ locals {
       type    = "CNAME"
       records = [var.primary_domain]
     }
+    # Stripe reaches the previews' webhooks here. "*" also matches these names,
+    # except while an _acme-challenge record exists under herbal-preview.
+    herbal_previews = {
+      name    = "*.herbal-preview"
+      type    = "CNAME"
+      records = [var.primary_domain]
+    }
     portfolio = {
       name    = "portfolio"
       type    = "CNAME"
