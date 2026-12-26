@@ -1,3 +1,4 @@
+{{- if .Values.postgres.backup.enabled }}
 # Daily logical backup to the MinIO bucket cluster-backups. The MinIO user can
 # only write under herbal-natural/. Restore with pg_restore (see README).
 apiVersion: batch/v1
@@ -70,3 +71,4 @@ spec:
             - name: backup
               emptyDir:
                 sizeLimit: 2Gi
+{{- end }}

@@ -3,7 +3,7 @@
 # not keep AbortIncompleteMultipartUpload rules, so none are declared here.
 
 resource "minio_s3_bucket" "this" {
-  for_each = toset([var.assets_bucket, var.backups_bucket, var.media_bucket])
+  for_each = toset([var.assets_bucket, var.backups_bucket, var.media_bucket, var.media_previews_bucket])
 
   bucket = each.key
   acl    = "private"
@@ -60,6 +60,24 @@ resource "minio_s3_bucket_policy" "media_public_read" {
         Principal = { AWS = ["*"] }
         Action    = ["s3:GetObject"]
         Resource  = ["arn:aws:s3:::${minio_s3_bucket.this[var.media_bucket].bucket}/*"]
+      },
+    ]
+  })
+}
+
+# The same for preview uploads, in their own bucket so that a preview cannot
+# touch production images. No lifecycle rule: a long-lived preview would lose its
+# images. Delete pr-<N>/ by hand after the PR closes.
+resource "minio_s3_bucket_policy" "media_previews_public_read" {
+  bucket = minio_s3_bucket.this[var.media_previews_bucket].bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { AWS = ["*"] }
+        Action    = ["s3:GetObject"]
+        Resource  = ["arn:aws:s3:::${minio_s3_bucket.this[var.media_previews_bucket].bucket}/*"]
       },
     ]
   })

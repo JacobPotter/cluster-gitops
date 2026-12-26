@@ -282,6 +282,60 @@ resource "vault_kv_secret_v2" "herbal_natural_stripe" {
   }
 }
 
+# The same for Herbal Natural previews, so they never see production secrets.
+# All previews share these (role herbal-natural-preview).
+ephemeral "random_password" "herbal_natural_preview" {
+  for_each = toset(["jwt", "cookie", "postgres"])
+
+  length  = 48
+  special = false # the database password goes into a URL
+}
+
+resource "vault_kv_secret_v2" "herbal_natural_preview_medusa" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural-preview/medusa"
+  data_json_wo = jsonencode({
+    JWT_SECRET    = ephemeral.random_password.herbal_natural_preview["jwt"].result
+    COOKIE_SECRET = ephemeral.random_password.herbal_natural_preview["cookie"].result
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+resource "vault_kv_secret_v2" "herbal_natural_preview_postgres" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural-preview/postgres"
+  data_json_wo = jsonencode({
+    POSTGRES_PASSWORD = ephemeral.random_password.herbal_natural_preview["postgres"].result
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
+# Test-mode Stripe values only. Seeded empty, like production's.
+resource "vault_kv_secret_v2" "herbal_natural_preview_stripe" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural-preview/stripe"
+  data_json_wo = jsonencode({
+    STRIPE_API_KEY        = ""
+    STRIPE_WEBHOOK_SECRET = ""
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
 # Tailscale OAuth client secret for the subnet router (docs/vpn.md), created in
 # the Tailscale admin console. A placeholder is seeded without a TF_VAR value;
 # until it is replaced in Vault the router pod cannot log in.

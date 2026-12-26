@@ -1,0 +1,74 @@
+# One preview environment per open PR labelled "preview" in
+# JacobPotter/herbal_natural: namespace herbal-natural-pr-<N>, its own Postgres
+# and Redis, the images CI published for the PR's head commit, and
+# https://herbal-pr-<N>.webwizardssoftware.com plus herbal-api-pr-<N>.
+# LAN devices need Blocky entries for both names (platform/dns).
+# Removing the label or closing the PR deletes the Application and the namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: herbal-natural-previews
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        requeueAfterSeconds: 300
+        github:
+          owner: JacobPotter
+          repo: herbal_natural
+          appSecretName: argocd-applicationset-github-app
+          labels:
+            - preview
+  template:
+    metadata:
+      name: "herbal-natural-pr-{{.number}}"
+      annotations:
+        notifications.argoproj.io/subscribe.on-sync-running.github: ""
+        notifications.argoproj.io/subscribe.on-sync-succeeded.github: ""
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ""
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ""
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/JacobPotter/cluster-gitops.git
+        targetRevision: main
+        path: apps/herbal-natural
+        helm:
+          releaseName: "herbal-natural-pr-{{.number}}"
+          valueFiles:
+            - values.yaml
+            - values-preview.yaml
+          valuesObject:
+            web:
+              image:
+                tag: "sha-{{.head_short_sha_7}}"
+              env:
+                SITE_URL: "https://herbal-pr-{{.number}}.webwizardssoftware.com"
+            medusa:
+              image:
+                tag: "sha-{{.head_short_sha_7}}"
+              env:
+                STORE_CORS: "https://herbal-pr-{{.number}}.webwizardssoftware.com"
+                ADMIN_CORS: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com"
+                AUTH_CORS: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com,https://herbal-pr-{{.number}}.webwizardssoftware.com"
+                S3_FILE_URL: "https://herbal-api-pr-{{.number}}.webwizardssoftware.com/herbal-media-previews"
+                S3_PREFIX: "pr-{{.number}}/"
+            api:
+              host: "herbal-api-pr-{{.number}}.webwizardssoftware.com"
+            routes:
+              public:
+                hosts:
+                  - "herbal-pr-{{.number}}.webwizardssoftware.com"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "herbal-natural-pr-{{.number}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

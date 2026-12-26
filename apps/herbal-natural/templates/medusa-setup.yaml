@@ -1,0 +1,48 @@
+{{- /*
+Region, currency and shipping (src/scripts/setup.ts), once the pods are
+healthy. Safe to run on every sync. Previews only (medusa.setupHook).
+*/ -}}
+{{- if .Values.medusa.setupHook }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: medusa-setup
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa-setup") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    # Deleted on success: a kept hook holds a finalizer that blocks deleting the preview.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "common.labels" (dict "root" $ "name" "medusa-setup") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      securityContext:
+        {{- include "herbal-natural.medusaPodSecurityContext" . | nindent 8 }}
+      containers:
+        - name: setup
+          image: {{ include "common.image" .Values.medusa.image }}
+          command: ["node_modules/.bin/medusa", "exec", "./src/scripts/setup.js"]
+          securityContext:
+            {{- include "herbal-natural.medusaSecurityContext" . | nindent 12 }}
+          {{- include "herbal-natural.medusaEnv" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.medusa.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+{{- end }}

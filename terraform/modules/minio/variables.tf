@@ -57,3 +57,9 @@ variable "media_bucket" {
   type        = string
   default     = "herbal-media"
 }
+
+variable "media_previews_bucket" {
+  description = "Bucket for images uploaded in Herbal Natural previews, readable without credentials."
+  type        = string
+  default     = "herbal-media-previews"
+}

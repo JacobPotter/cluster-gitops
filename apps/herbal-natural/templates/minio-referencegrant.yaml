@@ -1,0 +1,23 @@
+{{- /*
+The media route (templates/api-routes.yaml) crosses into the minio namespace,
+and the grant in platform/minio names only herbal-natural. A grant cannot match
+a namespace pattern, so each preview brings its own.
+*/ -}}
+{{- if .Values.api.minioReferenceGrant }}
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: {{ .Release.Namespace }}-media
+  namespace: minio
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "minio") | nindent 4 }}
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: {{ .Release.Namespace }}
+  to:
+    - group: ""
+      kind: Service
+      name: minio
+{{- end }}
