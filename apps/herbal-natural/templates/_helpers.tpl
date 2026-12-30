@@ -11,6 +11,9 @@ env:
     value: "true"
   - name: REDIS_URL
     value: redis://redis:6379
+  # The shop, for links in emails
+  - name: STOREFRONT_URL
+    value: {{ .Values.web.env.SITE_URL | quote }}
   {{- range $name, $value := .Values.medusa.env }}
   - name: {{ $name }}
     value: {{ $value | quote }}
@@ -30,6 +33,10 @@ envFrom:
       name: medusa-database
   - secretRef:
       name: medusa-stripe
+  {{- if not .Values.mailCatcher.enabled }}
+  - secretRef:
+      name: medusa-smtp
+  {{- end }}
 {{- end -}}
 
 {{- define "herbal-natural.medusaSecurityContext" -}}

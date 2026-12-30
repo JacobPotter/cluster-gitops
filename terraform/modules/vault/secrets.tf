@@ -282,6 +282,24 @@ resource "vault_kv_secret_v2" "herbal_natural_stripe" {
   }
 }
 
+# Google Workspace mailbox for order confirmations and password resets. Seeded
+# empty: Medusa sends no email until MAIL_FROM is set. Replace the values in Vault.
+resource "vault_kv_secret_v2" "herbal_natural_smtp" {
+  mount = vault_mount.kv.path
+  name  = "herbal-natural/smtp"
+  data_json_wo = jsonencode({
+    SMTP_USERNAME = ""
+    SMTP_PASSWORD = ""
+    MAIL_FROM     = ""
+  })
+  data_json_wo_version = 1
+
+  lifecycle {
+    # delete_all_versions and disable_read are unset on imported secrets.
+    ignore_changes = [data_json_wo_version, delete_all_versions, disable_read]
+  }
+}
+
 # The same for Herbal Natural previews, so they never see production secrets.
 # All previews share these (role herbal-natural-preview).
 ephemeral "random_password" "herbal_natural_preview" {

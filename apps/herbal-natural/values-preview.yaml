@@ -24,6 +24,14 @@ medusa:
   env:
     # Placeholder; the ApplicationSet sets pr-N/.
     S3_PREFIX: pr-0/
+    SMTP_HOST: mail
+    SMTP_PORT: "1025"
+    SMTP_TLS_MODE: none
+    MAIL_FROM: Herbal Natural <shop@example.com>
+
+# Emails stay in the preview. No mailbox credentials are used.
+mailCatcher:
+  enabled: true
 
 postgres:
   backup:
@@ -50,7 +58,7 @@ routes:
 
 # Helm replaces lists, so this repeats values.yaml with the preview paths. The
 # role reads herbal-natural-preview/*, plus the shared pull credentials and Wix
-# client ID. There is no backup secret.
+# client ID. There is no backup or mailbox secret.
 vault:
   role: herbal-natural-preview
   secrets:
