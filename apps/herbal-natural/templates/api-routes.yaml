@@ -1,8 +1,9 @@
 {{- /*
 The Medusa hostname. `api` carries the admin, the APIs and uploaded files and is
 restricted to api.allowedClientCIDRs. `api-webhook` matches only the Stripe
-webhook, which Medusa authenticates by its signature; an exact path wins over
-the prefix on `api`, so that one request type is open to the internet.
+webhook, which Medusa authenticates by its signature; `api-media` matches only
+product images. Envoy Gateway prefers an exact path to a regular expression, and
+that to a prefix, so these two win over `api` and are open to the internet.
 
 All in sync wave 2 with the medusa Service (see medusa.yaml).
 */ -}}
@@ -24,6 +25,8 @@ spec:
     - {{ .Values.api.host | quote }}
   rules:
     # Uploaded files, read straight from MinIO (ReferenceGrant: platform/minio).
+    # Images take `api-media`; this leaves the rest, such as the admin's CSV
+    # exports, which can hold customer data and need no credentials in MinIO.
     - matches:
         - path:
             type: PathPrefix
@@ -95,3 +98,33 @@ spec:
       backendRefs:
         - name: medusa
           port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-media
+  labels:
+    {{- include "common.labels" (dict "root" $ "name" "medusa") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - name: envoy-gateway
+      namespace: default
+      sectionName: https
+  hostnames:
+    - {{ .Values.api.host | quote }}
+  rules:
+    # Only names ending in an image extension. Never widen this to the whole
+    # path: see the uploaded files rule on `api`.
+    - matches:
+        {{- range list "GET" "HEAD" }}
+        - path:
+            type: RegularExpression
+            value: {{ printf "%s/.+[.](?i:png|jpe?g|webp|avif|gif)" $.Values.api.mediaPath | quote }}
+          method: {{ . }}
+        {{- end }}
+      backendRefs:
+        - name: minio
+          namespace: minio
+          port: 9000

@@ -19,8 +19,11 @@ web:
     SITE_NAME: Herbal Natural
     # Base URL for page metadata. Keep in step with routes below.
     SITE_URL: https://herbal.webwizardssoftware.com
+    # Used once COMMERCE_BACKEND is `medusa`; until then the shop runs on Wix.
+    MEDUSA_BACKEND_URL: http://medusa
 
-# Medusa commerce backend (templates/medusa.yaml). The storefront does not use it yet.
+# Medusa commerce backend (templates/medusa.yaml). In production the storefront
+# does not use it yet; previews do.
 medusa:
   # Run the store setup script after every sync (templates/medusa-setup.yaml).
   # Previews only; in production it is run by hand.
@@ -47,8 +50,8 @@ medusa:
     S3_FILE_URL: https://herbal-api.webwizardssoftware.com/herbal-media
 
 # Admin, API and uploaded files (templates/api-routes.yaml). Only the Stripe
-# webhook path is open to the internet. This list is separate from
-# allowedClientCIDRs so that making the shop public leaves the admin restricted.
+# webhook path and product images are open to the internet. This list is separate
+# from allowedClientCIDRs so that making the shop public leaves the admin restricted.
 # It must not be empty: the API server would reject the policy and leave the
 # route open, so the chart fails to render instead.
 api:

@@ -8,6 +8,13 @@
 namespace:
   manage: true
 
+# Previews try the shop on Medusa; production still runs on Wix. Paying also needs
+# STRIPE_PUBLISHABLE_KEY (pk_test_..., public) from the account whose secret key is
+# in secret/herbal-natural-preview/stripe.
+web:
+  env:
+    COMMERCE_BACKEND: medusa
+
 # Region, currency, shipping and the admin user after every sync; production ran
 # it by hand. All previews share the admin password (medusa-admin below).
 medusa:
