@@ -48,6 +48,25 @@ medusa:
     AUTH_CORS: https://herbal-api.webwizardssoftware.com,https://herbal.webwizardssoftware.com
     # Public base URL of uploaded files (the /herbal-media rule in templates/api-routes.yaml).
     S3_FILE_URL: https://herbal-api.webwizardssoftware.com/herbal-media
+    # Order confirmations and password resets. MAIL_FROM and the credentials are in
+    # Vault (medusa-smtp); while MAIL_FROM is empty, no email is sent.
+    SMTP_HOST: smtp.gmail.com
+    SMTP_PORT: "587"
+    SMTP_TLS_MODE: starttls
+
+# Keeps the emails Medusa sends instead of delivering them (templates/mail-catcher.yaml).
+# Previews only. When on, the mailbox credentials are not used.
+mailCatcher:
+  enabled: false
+  image:
+    repository: axllent/mailpit
+    tag: v1.34.0
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 128Mi
 
 # Admin, API and uploaded files (templates/api-routes.yaml). Only the Stripe
 # webhook path and product images are open to the internet. This list is separate
@@ -171,6 +190,16 @@ vault:
     # STRIPE_WEBHOOK_SECRET in Vault.
     - name: medusa-stripe
       path: herbal-natural/stripe
+      transformation:
+        excludeRaw: true
+      rolloutRestartTargets:
+        - kind: Deployment
+          name: medusa
+    # Seeded with empty values, which leaves email off: SMTP_USERNAME,
+    # SMTP_PASSWORD and MAIL_FROM. The sender is an alias, so SMTP_USERNAME is the
+    # main address of the user who owns it.
+    - name: medusa-smtp
+      path: herbal-natural/smtp
       transformation:
         excludeRaw: true
       rolloutRestartTargets:

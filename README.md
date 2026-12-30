@@ -188,7 +188,7 @@ graph TD
 - `auth_kubernetes.tf`: the `auth/kubernetes` method, its in-cluster config, and the roles `poke-db`, `minio`,
   `argocd`, `grafana`, `portfolio`, `wwsd-site`, `herbal-natural`, `herbal-natural-preview`, and `crossplane`, each bound to its designated ServiceAccount(s).
 - `secrets.tf`: the baseline secrets `secret/poke-db/api`, `secret/poke-db/postgres`, `secret/minio`,
-  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural-preview/{medusa,postgres,admin,stripe}`, and `secret/crossplane/opentofu-state`. They are **seeded once**: Terraform writes each secret only
+  `secret/argocd/notifications`, `secret/grafana`, `secret/portfolio/ghcr`, `secret/wwsd-site/ghcr`, `secret/wwsd-site/smtp`, `secret/herbal-natural/ghcr`, `secret/herbal-natural/wix`, `secret/herbal-natural/medusa`, `secret/herbal-natural/postgres`, `secret/herbal-natural/stripe`, `secret/herbal-natural/smtp`, `secret/herbal-natural-preview/{medusa,postgres,admin,stripe}`, and `secret/crossplane/opentofu-state`. They are **seeded once**: Terraform writes each secret only
   when it creates it, so later applies never overwrite values changed in Vault (see the rotation runbook below).
   Values are written through write-only attributes and never stored in Terraform state, which is local and git-ignored.
 
@@ -359,6 +359,7 @@ in a password manager. After any change, submit the form once and confirm the em
 | `secret/herbal-natural/medusa` | `JWT_SECRET`, `COOKIE_SECRET` (generated; changing them signs everyone out) |
 | `secret/herbal-natural/postgres` | `POSTGRES_PASSWORD` (generated; letters and digits only, it goes into a URL) |
 | `secret/herbal-natural/stripe` | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` (empty until set; Stripe stays off) |
+| `secret/herbal-natural/smtp` | `SMTP_USERNAME` (main address of the Google Workspace user), `SMTP_PASSWORD` (app password), `MAIL_FROM` (that user's alias, as `Herbal Natural <alias>`). Empty until set; no email is sent |
 | `secret/herbal-natural/minio`, `secret/herbal-natural/backup` | MinIO credentials, written by `terraform/minio-config` |
 | `secret/herbal-natural-preview/{medusa,postgres,admin,stripe,minio}` | The same for PR previews; Stripe test mode only |
 
@@ -770,6 +771,8 @@ node IP would move with it once the cluster has more than one node (#125).
      - **Stripe webhook:** Crossplane creates and deletes the endpoint (`docs/crossplane.md`), with the test-mode key in
        `secret/herbal-natural-preview/stripe`. Check the Medusa log after a test event: it answers `200` before
        verifying the signature.
+     - **Emails:** order confirmations and password resets go to a mail catcher in the preview, never to a customer. To
+       read them, run `kubectl port-forward -n herbal-natural-pr-<N> svc/mail 8025` and open `http://localhost:8025`.
      - **Uploaded files:** the `media-cleanup` Job deletes `herbal-media-previews/pr-<N>/` before the preview goes. If it
        fails (MinIO down, for example), Argo CD keeps the preview and retries. To skip it, remove the
        `pre-delete-finalizer.argocd.argoproj.io` finalizers from the Application.
