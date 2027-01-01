@@ -370,9 +370,10 @@ URL in Wix.
 Merges to `main` in `JacobPotter/herbal_natural` promote themselves through `promote.yml`, once that repository has the
 variables `DEPLOY_APP_ID` and `DEPLOY_ENABLED=true` and the secret `DEPLOY_APP_PRIVATE_KEY`.
 
-**Medusa** serves its admin at `https://herbal-api.webwizardssoftware.com/app`, limited to the LAN. The one exception is
-`POST /hooks/payment/stripe_stripe`, open to the internet and checked by Stripe's signature. Uploaded files are under
-`/herbal-media`. Its Postgres (CloudNativePG, one instance), Redis and migration Job are in `apps/herbal-natural`.
+**Medusa** serves its admin at `https://herbal-api.webwizardssoftware.com/app`, limited to the LAN. Two things on that
+host are open to the internet: `POST /hooks/payment/stripe_stripe`, checked by Stripe's signature, and image files under
+`/herbal-media`, which the shop shows. Other uploaded files there, such as CSV exports, stay on the LAN. Its Postgres (CloudNativePG, one
+instance), Redis and migration Job are in `apps/herbal-natural`.
 
 First deployment:
 
