@@ -1,7 +1,7 @@
 # Production overrides. Image tags are managed by .github/workflows/promote.yml.
 web:
   image:
-    tag: sha-a3a9472
+    tag: sha-682244a
 medusa:
   image:
-    tag: sha-a3a9472
+    tag: sha-682244a
