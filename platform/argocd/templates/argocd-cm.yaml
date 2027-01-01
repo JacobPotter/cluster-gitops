@@ -8,6 +8,10 @@ metadata:
 data:
   url: {{ .Values.url | quote }}
 
+  # Status badges for READMEs. /api/badge needs no login, so anyone can read the
+  # sync and health status of an Application whose name they know.
+  statusbadge.enabled: "true"
+
   # Custom health checks, one Lua script per <group>_<Kind> in files/health/.
   {{- range $path, $_ := .Files.Glob "files/health/*.lua" }}
   resource.customizations.health.{{ base $path | trimSuffix ".lua" }}: |

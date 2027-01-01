@@ -1,5 +1,11 @@
 # Cluster GitOps (`cluster-gitops`)
 
+[![Validate](https://github.com/JacobPotter/cluster-gitops/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/JacobPotter/cluster-gitops/actions/workflows/validate.yml?query=branch%3Amain)
+[![Argo CD: poke-db-prod](https://argo.webwizardssoftware.com/api/badge?name=poke-db-prod&showAppName=true)](https://argo.webwizardssoftware.com/applications/argocd/poke-db-prod)
+[![Argo CD: wwsd-site-prod](https://argo.webwizardssoftware.com/api/badge?name=wwsd-site-prod&showAppName=true)](https://argo.webwizardssoftware.com/applications/argocd/wwsd-site-prod)
+[![Argo CD: portfolio-prod](https://argo.webwizardssoftware.com/api/badge?name=portfolio-prod&showAppName=true)](https://argo.webwizardssoftware.com/applications/argocd/portfolio-prod)
+[![Argo CD: herbal-natural-prod](https://argo.webwizardssoftware.com/api/badge?name=herbal-natural-prod&showAppName=true)](https://argo.webwizardssoftware.com/applications/argocd/herbal-natural-prod)
+
 This repository manages declarative Kubernetes manifests, platform services, and Argo CD configurations for homelab
 operations and multi-application workloads including [PokeDB](https://github.com/JacobPotter/poke-db).
 
