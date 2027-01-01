@@ -1,6 +1,10 @@
-{{- /* Previews disable the newsletter, so they never receive its SMTP password or API key. */ -}}
+{{- /* Previews disable the newsletter and OAuth, so they never receive the SMTP
+password, API key or OAuth client secrets. */ -}}
 {{- $secrets := .Values.vault.secrets -}}
 {{- if .Values.newsletter.enabled -}}
 {{- $secrets = append $secrets .Values.newsletter.vaultSecret -}}
+{{- end -}}
+{{- if .Values.oauth.enabled -}}
+{{- $secrets = append $secrets .Values.oauth.vaultSecret -}}
 {{- end -}}
 {{ include "common.vault" (dict "root" $ "name" "poke-db" "vault" (merge (dict "secrets" $secrets) .Values.vault)) }}
